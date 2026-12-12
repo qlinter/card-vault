@@ -1,7 +1,6 @@
 import { cardImageOrder } from "@/lib/card-image-order";
 import type { ReactNode } from "react";
 import { existingStudioFile } from "@/lib/studio-images";
-import { hasStudioKey } from "@/lib/ai-settings";
 import { CardLifecycle } from "@/components/card-lifecycle";
 import { cardLifecycle } from "@/lib/card-lifecycle";
 import { CardImageExport } from "@/components/card-image-export";
@@ -87,7 +86,6 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
       </div>
 
       {success ? <p className="note-ok"><UiText text={success} /></p> : null}
-      {["created", "updated"].includes(toScalar(query.success) ?? "") && !hasStudioKey() && !studioReady ? <p className="muted"><UiText text="未配置 OpenAI Key，展馆暂用首图。可在设置中补生成。" /></p> : null}
       {error ? <p className="note-error"><UiText text={error} /></p> : null}
 
       <div className={card.images.length ? "details archive-overview" : "archive-overview"}>

@@ -1,17 +1,15 @@
 import type { AiProxySettings } from "./ai-proxy-core.js";
 import fs from "fs";
-import { normalizeCustom, normalizeCustomProviders, normalizeSettings, publicAiSettings, mergeAiSettings, builtInAiProviders } from "./ai-settings-core.js";
+import { normalizeCustom, normalizeCustomProviders, normalizeSettings, publicAiSettings, mergeAiSettings, builtInAiProviders, mapBuiltIns, builtInEnv } from "./ai-settings-core.js";
 
-import type { CoreAiProvider, CoreAiSettings, CoreAiSettingsDraft, CoreOpenAISettings, CoreMiniMaxSettings, CoreDeepSeekSettings, CoreCustomSettings, CorePublicAiSettings } from "./ai-settings-core.js";
+import type { CoreAiProvider, CoreAiSettings, CoreAiSettingsDraft, BuiltInAiProvider, BuiltInSettings, CoreCustomSettings, CorePublicAiSettings } from "./ai-settings-core.js";
 
 export type AiProvider = CoreAiProvider;
 export type PublicAiSettings = CorePublicAiSettings;
 export type PublicCustomProviderSettings = PublicAiSettings["customProviders"][number];
 export type AiSettingsDraft = CoreAiSettingsDraft;
 export type ActiveAiSettings = { proxy?: AiProxySettings } & (
-  | ({ provider: "openai" } & CoreOpenAISettings)
-  | ({ provider: "minimax" } & CoreMiniMaxSettings)
-  | ({ provider: "deepseek" } & CoreDeepSeekSettings)
+  | ({ provider: BuiltInAiProvider } & BuiltInSettings)
   | ({ provider: "custom" } & CoreCustomSettings));
 
 function loadSettingsFile(): AiSettingsDraft {
@@ -60,25 +58,19 @@ function getAiSettingsFile(): CoreAiSettings {
 
   return normalizeSettings({
     provider,
-    studio: { ...fileSettings.studio, apiKey: process.env.CARD_VAULT_STUDIO_API_KEY ?? fileSettings.studio.apiKey },
+    studio: { ...fileSettings.studio, minimaxApiKey: process.env.CARD_VAULT_STUDIO_MINIMAX_KEY ?? fileSettings.studio.minimaxApiKey, apiKey: process.env.CARD_VAULT_STUDIO_API_KEY ?? fileSettings.studio.apiKey },
     proxy: runtimeProxySettings() ?? fileSettings.proxy,
     activeCustomId: process.env.CARD_VAULT_CUSTOM_AI_ACTIVE_ID || fileSettings.activeCustomId,
-    openai: {
-      endpoint: process.env.OPENAI_API_ENDPOINT || fileSettings.openai.endpoint,
-      apiKey: process.env.OPENAI_API_KEY || fileSettings.openai.apiKey,
-      model: process.env.OPENAI_MODEL || fileSettings.openai.model
-    },
+    ...mapBuiltIns(id => {
+      const env = builtInEnv[id];
+      const saved = fileSettings[id];
+      return {
+        endpoint: process.env[env.endpoint] || saved.endpoint,
+        apiKey: process.env[env.apiKey] || saved.apiKey,
+        model: process.env[env.model] || saved.model
+      };
+    }),
     ...(process.env.AZURE_OPENAI_ENDPOINT || process.env.AZURE_OPENAI_API_KEY || process.env.AZURE_OPENAI_DEPLOYMENT ? { azure: { endpoint: process.env.AZURE_OPENAI_ENDPOINT, apiKey: process.env.AZURE_OPENAI_API_KEY, deployment: process.env.AZURE_OPENAI_DEPLOYMENT } } : {}),
-    minimax: {
-      endpoint: process.env.MINIMAX_API_ENDPOINT || fileSettings.minimax.endpoint,
-      apiKey: process.env.MINIMAX_API_KEY || fileSettings.minimax.apiKey,
-      model: process.env.MINIMAX_MODEL || fileSettings.minimax.model
-    },
-    deepseek: {
-      endpoint: process.env.DEEPSEEK_API_ENDPOINT || fileSettings.deepseek.endpoint,
-      apiKey: process.env.DEEPSEEK_API_KEY || fileSettings.deepseek.apiKey,
-      model: process.env.DEEPSEEK_MODEL || fileSettings.deepseek.model
-    },
     customProviders: runtimeCustomProviders ?? customEnvProfile ?? fileSettings.customProviders
   });
 }
@@ -88,17 +80,27 @@ function activeAiSettings(settings: CoreAiSettings): ActiveAiSettings {
     const active = settings.customProviders.find((item) => item.id === settings.activeCustomId) ?? settings.customProviders[0];
     return { provider: "custom", ...normalizeCustom(active, settings.activeCustomId || "custom-1"), proxy: settings.proxy };
   }
-  if (settings.provider === "minimax" || settings.provider === "deepseek") return { provider: settings.provider, ...settings[settings.provider], proxy: settings.proxy };
-  return { provider: "openai", ...settings.openai, proxy: settings.proxy };
+  return { provider: settings.provider, ...settings[settings.provider], proxy: settings.proxy };
 }
 
 export function hasStudioKey() {
   try { return Boolean(getStudioAiSettings().apiKey); } catch { return false; }
 }
 
-export function getStudioAiSettings() {
-  const { studio, openai, proxy } = getAiSettingsFile();
-  return { apiKey: studio.keySource === "independent" ? studio.apiKey : openai.apiKey, imageModel: studio.model, proxy };
+export function getStudioAiSettings(draft?: AiSettingsDraft["studio"]) {
+  const saved = getAiSettingsFile();
+  const { studio, openai, minimax, proxy } = draft ? mergeAiSettings(saved, { studio: draft }) : saved;
+  const { provider, automatic, style, album, archive } = studio;
+  const source = provider === "minimax" ? studio.minimaxKeySource : studio.keySource;
+  const apiKey = provider === "minimax"
+    ? (source === "independent" ? studio.minimaxApiKey : minimax.apiKey)
+    : (source === "independent" ? studio.apiKey : openai.apiKey);
+  const imageModel = provider === "minimax" ? studio.minimaxModel : studio.model;
+  // Respect the saved MiniMax region without forwarding a dedicated key to a custom URL.
+  const regional = /^https:\/\/(api\.minimax\.cn|api\.minimaxi\.com)(?:\/|$)/i.exec(minimax.endpoint);
+  const imageBase = provider==="minimax" && regional ? "https://"+regional[1]+"/v1"
+    : builtInAiProviders[provider].endpoint.replace(/\/chat\/completions$/, "");
+  return { apiKey, provider, source, imageModel, imageBase, proxy, automatic, style, album, archive };
 }
 
 export function getAiSettings(): ActiveAiSettings {
@@ -143,10 +145,6 @@ export function getChatCompletionsHeaders(settings: ActiveAiSettings): Record<st
     return headers;
   }
   return { "Content-Type": "application/json", Authorization: `Bearer ${settings.apiKey}` };
-}
-
-export function getChatCompletionsModel(settings: ActiveAiSettings): string | undefined {
-  return settings.model;
 }
 
 export function getModelsUrl(settings: ActiveAiSettings): string {

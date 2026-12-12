@@ -10,6 +10,30 @@ function releasePlan(args) {
   return { mode: packageOnly ? "package-only" : "full", checks: packageOnly ? "skipped" : "required", build: "required", runtimeTests: packageOnly ? "skipped" : "required", artifactVerification: "required" };
 }
 
+function windowsReleasePaths(root, version) {
+  const distDir = path.join(root, "dist");
+  return {
+    distDir,
+    setupPath: path.join(distDir, `card-vault-${version}-setup.exe`),
+    zipPath: path.join(distDir, `card-vault-${version}-portable.zip`),
+    unpackedDir: path.join(distDir, "win-unpacked"),
+    checksumPath: path.join(distDir, "SHA256SUMS.txt"),
+    manifestPath: path.join(distDir, `release-${version}.json`)
+  };
+}
+
+function describeArtifacts(files) {
+  return files.map(file => ({
+    name: path.basename(file),
+    bytes: fs.statSync(file).size,
+    sha256: sha256File(file).toUpperCase()
+  }));
+}
+
+function formatChecksums(artifacts) {
+  return artifacts.map(({ sha256, name }) => `${sha256}  ${name}\n`).join("");
+}
+
 function verifyInstalledDependencies(root) {
   const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
   const lock = JSON.parse(fs.readFileSync(path.join(root, "package-lock.json"), "utf8"));
@@ -41,4 +65,4 @@ function releaseManifest(root, plan, versions, { signingMode, artifacts }) {
     validation: { sourceChecks: plan.checks === "required" ? "passed" : "skipped", productionBuild: "passed", packagedRuntimeTests: plan.runtimeTests === "required" ? "passed" : "skipped", artifactVerification: "passed" }, artifacts };
 }
 
-module.exports = { releasePlan, verifyInstalledDependencies, releaseManifest };
+module.exports = { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies, releaseManifest };

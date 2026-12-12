@@ -48,6 +48,9 @@ test("share export mapping keeps only public card fields", () => {
 
   const themeCard = toShareThemeCard(input.item.card);
   assert.equal(themeCard.isRookie, true);
+  const selected = sharePublicationInclude.items.include.card.select;
+  assert.deepEqual(Object.keys(themeCard).sort(), Object.keys(selected).filter(key => key !== "images").sort());
+  for (const [key, value] of Object.entries(themeCard)) assert.equal(value, Reflect.get(input.item.card, key), key);
   for (const key of ["notes","purchasePrice","visibility","tags","imagePath"]) assert.equal(key in themeCard, false, key);
   const exported = toPublicExportCard(input);
   assert.deepEqual(previewCover(null, [{ ...exported, images: [] }, exported]), { coverImage: "assets/images/example.jpg", coverRotation: 90 });

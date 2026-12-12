@@ -71,12 +71,28 @@ function silhouette(ctx: CanvasRenderingContext2D, frame: Framing) {
   const { holder: { x, y, w, h }, standLeft: l, standRight: r, foot } = frame;
   const bottom = y + h, cx = x + w / 2, top = topOf(frame);
   ctx.beginPath();
-  ctx.roundRect(x, y, w, h, Math.min(w,h) * .021);
-  if (foot > bottom) {
+  // The survey gradient straddles the rim. Exclude the outer background pixel.
+  const inset=Math.min(1,w*.01,h*.01);
+  ctx.roundRect(x+inset,y+inset,w-2*inset,h-inset,Math.min(w,h)*.021);
+  if (frame.silver) {
+    const {left,right,legWidth}=frame.silver;
+    ctx.moveTo(left,bottom-1); ctx.lineTo(right,bottom-1);
+    ctx.lineTo(r,foot); ctx.lineTo(r-legWidth,foot);
+    ctx.lineTo(right-legWidth,bottom); ctx.lineTo(left+legWidth,bottom);
+    ctx.lineTo(l+legWidth,foot); ctx.lineTo(l,foot); ctx.closePath();
+  } else if (foot > bottom) {
     const dy = foot - bottom;
-    ctx.moveTo(l, bottom - 1); ctx.lineTo(r, bottom - 1); ctx.lineTo(r + 1, foot);
-    ctx.lineTo(r - (r-l)*.055, foot); ctx.lineTo(r - (r-l)*.30, bottom + dy * .26);
-    ctx.lineTo(l + (r-l)*.30, bottom + dy * .26); ctx.lineTo(l + (r-l)*.055, foot); ctx.lineTo(l - 1, foot); ctx.closePath();
+    const span=r-l;
+    ctx.moveTo(l,bottom-1); ctx.lineTo(r,bottom-1); ctx.lineTo(r+1,foot);
+    ctx.lineTo(r-span*.06,foot);
+    if (frame.bridgeTop!==undefined) {
+      ctx.lineTo(cx+span*.04,frame.bridgeTop);
+      ctx.lineTo(cx-span*.04,frame.bridgeTop);
+    } else {
+      ctx.lineTo(r-span*.19,bottom+dy*.25);
+      ctx.lineTo(l+span*.19,bottom+dy*.25);
+    }
+    ctx.lineTo(l+span*.06,foot); ctx.lineTo(l-1,foot); ctx.closePath();
   }
   if (frame.hooks) {
     const hook = w * .054;
@@ -217,8 +233,15 @@ export async function renderGroupPhoto(sources: PhotoSource[], style: GroupPhoto
               back:(item.foot-50-y)/height, front:(item.foot+24-y)/height, base:(item.foot+24+item.lift-y)/height
             }))};
           const photo = await createImageBitmap(exhibits[0].blob);
-          material = studioTableMaterial(photo,exhibits[0].survey,exhibits[0].frame.foot);
-          const reference = await jpeg(thumbnail(photo,1024).canvas);
+          // A flat lay or a tightly cropped image has no reliable strip of
+          // tabletop below the subject. Never stretch its bottom artwork.
+          const firstExhibit = exhibits[0];
+          if (firstExhibit.frame.foot < firstExhibit.height*.91) {
+            material = studioTableMaterial(photo,firstExhibit.survey,firstExhibit.frame.foot);
+          }
+          const referenceCanvas = thumbnail(photo,1024).canvas;
+          if (!material) photo.close();
+          const reference = await jpeg(referenceCanvas);
           const plate = await refineStage(reference,plan,signal);
           signal.throwIfAborted();
           refined = await createImageBitmap(plate);
@@ -226,10 +249,10 @@ export async function renderGroupPhoto(sources: PhotoSource[], style: GroupPhoto
         ctx.drawImage(refined,inset,y,inner,end-y);
         // Model-generated geometry can drift or omit an entire tier. Register
         // real photographed surfaces at the contact points before drawing feet.
-        registerStudioTable(ctx,material!,inset,back,front,inner,end);
-        if (style === "tiers") {
+        if (material) registerStudioTable(ctx,material,inset,back,front,inner,end);
+        if (material && style === "tiers") {
           const cell=(w-2*layout.inset)/layout.columns;
-          for(const item of layout.items) registerStudioStep(ctx,material!,item.cx,item.foot,cell*.94,item.lift);
+          for(const item of layout.items) registerStudioStep(ctx,material,item.cx,item.foot,cell*.94,item.lift);
         }
       }
       for (let i = first; i < Math.min(exhibits.length, first + layout.columns); i++) {
@@ -242,7 +265,7 @@ export async function renderGroupPhoto(sources: PhotoSource[], style: GroupPhoto
         ctx.save(); ctx.translate(frame.holder.x + frame.holder.w * .7, frame.foot - .8);
         ctx.scale(frame.holder.w * .61, Math.max(1, frame.holder.w * .032)); ctx.fillStyle = shadow;
         ctx.fillRect(-1,-1,2,2); ctx.restore();
-        if (refined) {
+        if (refined && frame.foot>frame.holder.y+frame.holder.h) {
           // Two real support feet anchor the object to the relit surface.
           for (const sx of [frame.standLeft,frame.standRight]) {
             ctx.save(); ctx.translate(sx,frame.foot-.6); ctx.rotate(-.12);

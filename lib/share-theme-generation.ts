@@ -5,51 +5,16 @@ import { shareThemeFields as suggestionFields, type ShareThemeValues } from "./s
 
 type ShareThemeSuggestion = Partial<ShareThemeValues>;
 
-type SanitizedCard = {
-  playerName: string;
-  cardTitle: string;
-  sport: string;
-  team?: string;
-  year?: string;
-  brand?: string;
-  productLine?: string;
-  subsetName?: string;
-  parallel?: string;
-  cardNumber?: string;
-  serialNumber?: string;
-  serialRange?: string;
-  isRookie?: boolean;
-  isAutograph?: boolean;
-  autoType?: string;
-  isPatch?: boolean;
-  patchType?: string;
-  gradingCompany?: string;
-  grade?: string;
-  certNumber?: string;
-  publicDescription?: string;
-};
-
-
-const cardTextFields = [
-  "playerName",
-  "cardTitle",
-  "sport",
-  "team",
-  "year",
-  "brand",
-  "productLine",
-  "subsetName",
-  "parallel",
-  "cardNumber",
-  "serialNumber",
-  "serialRange",
-  "autoType",
-  "patchType",
-  "gradingCompany",
-  "grade",
-  "certNumber",
-  "publicDescription"
+// The writing service receives only these fields, never the catalog id.
+const optionalTextFields = [
+  "team", "year", "brand", "productLine", "subsetName", "parallel", "cardNumber",
+  "serialNumber", "serialRange", "autoType", "patchType", "gradingCompany", "grade",
+  "certNumber", "publicDescription"
 ] as const;
+const flagFields = ["isRookie", "isAutograph", "isPatch"] as const;
+type SanitizedCard = { playerName: string; cardTitle: string; sport: string }
+  & Partial<Record<typeof optionalTextFields[number], string>>
+  & Partial<Record<typeof flagFields[number], boolean>>;
 
 function pickThemeFields(parsed: Record<string, unknown>): ShareThemeSuggestion {
   const result: ShareThemeSuggestion = {};
@@ -57,19 +22,11 @@ function pickThemeFields(parsed: Record<string, unknown>): ShareThemeSuggestion 
 
   for (const field of suggestionFields) {
     const raw = nested[field];
-    if (typeof raw === "string") {
-      const text = cleanGeneratedText(raw);
-      if (text) {
-        result[field] = text;
-      }
-    } else if (Array.isArray(raw)) {
-      const text = raw.map((item) => cleanGeneratedText(item)).filter(Boolean).join("\n");
-      if (text) {
-        result[field] = text;
-      }
-    }
+    const text = Array.isArray(raw)
+      ? raw.map(item => cleanGeneratedText(item)).filter(Boolean).join("\n")
+      : typeof raw === "string" ? cleanGeneratedText(raw) : "";
+    if (text) result[field] = text;
   }
-
   return result;
 }
 
@@ -150,21 +107,15 @@ function sanitizeCards(value: unknown): SanitizedCard[] {
         sport: safeText(record.sport)
       };
 
-      for (const field of cardTextFields) {
+      for (const field of optionalTextFields) {
         const text = safeText(record[field]);
         if (text) {
           card[field] = text;
         }
       }
 
-      if (typeof record.isRookie === "boolean") {
-        card.isRookie = record.isRookie;
-      }
-      if (typeof record.isAutograph === "boolean") {
-        card.isAutograph = record.isAutograph;
-      }
-      if (typeof record.isPatch === "boolean") {
-        card.isPatch = record.isPatch;
+      for (const field of flagFields) {
+        if (typeof record[field] === "boolean") card[field] = record[field];
       }
 
       return card.playerName || card.cardTitle ? card : null;

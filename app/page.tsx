@@ -1,6 +1,5 @@
 import { CollectionViewProvider } from "@/components/view-mode-toggle";
 import { UiText } from "@/components/ui-text";
-import { valuationCoverage } from "@/lib/portfolio-metrics";
 import { portfolioFilterFields } from "@/lib/portfolio-analysis-scope";
 import { FilterBar } from "@/components/filter-bar";
 import { HomeCardGrid } from "@/components/home-card-grid";
@@ -15,7 +14,6 @@ type HomeProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
-
 export default async function Home({ searchParams }: HomeProps) {
   const params = await searchParams;
   const query = {
@@ -25,42 +23,29 @@ export default async function Home({ searchParams }: HomeProps) {
 
   const [home, options] = await Promise.all([loadHomeData(query), loadHomeOptions()]);
   const totalCount = home.totalCount;
-  const coverage = valuationCoverage(home.valuedCount, home.activeCount);
-  const valuationTotals = { totals: (home.totalValue === null ? {} : { [home.currency]: BigInt(home.totalValue) }) as Record<string, bigint>, valuedCardCount: home.valuedCount };
-  const valuationCurrencies = Object.keys(valuationTotals.totals);
+  const valuation = home.totalValue === null ? null : formatMinorMoneyGrouped(BigInt(home.totalValue), home.currency);
   const successMessage = resolveSuccessMessage(toScalar(params.success), commonSuccessMessages, { passthroughUnknown: true });
   const errorMessage = toScalar(params.error);
   const exportMode = toScalar(params.export) === "1";
   const cardListReturnHref = buildQueryHref("/", { ...query, export: exportMode ? "1" : undefined });
 
-
   return (
     <CollectionViewProvider scope="home"><div className="page home-page">
       <header className="collection-summary">
         <h1><UiText text="收藏" /><span>{totalCount} <UiText text="项" /></span></h1>
-        {valuationCurrencies.length ? <div className="collection-value"><HomeValuation compact amounts={valuationCurrencies.map(currency => formatMinorMoneyGrouped(valuationTotals.totals[currency], currency))} /><small className="valuation-coverage"><UiText text="估值覆盖" /> {coverage.valuedCount}/{coverage.eligibleCount}</small></div> : null}
+        {valuation !== null && (
+          <div className="collection-value">
+            <HomeValuation amount={valuation} />
+            <small className="valuation-coverage"><UiText text="估值覆盖" /> {home.valuedCount}/{home.activeCount}</small>
+          </div>
+        )}
         <div className="collection-shortcuts"><a className="btn btn-secondary btn-quiet collection-scout-link" href="/collection?tab=wishlist"><UiText text="目标 & 寻卡" /></a></div>
       </header>
 
       {successMessage ? <p className="note-ok"><UiText text={successMessage} /></p> : null}
       {errorMessage ? <p className="note-error">{<UiText text={"操作失败："} />}<UiText text={errorMessage} /></p> : null}
 
-
-      <FilterBar
-        query={query}
-        exportMode={exportMode}
-        sports={options.sport}
-        teams={options.team}
-        years={options.year}
-        brands={options.brand}
-        productLines={options.productLine}
-        subsetNames={options.subsetName}
-        parallels={options.parallel}
-        gradingCompanies={options.gradingCompany}
-        grades={options.grade}
-        autoTypes={options.autoType}
-        patchTypes={options.patchType}
-      />
+      <FilterBar query={query} exportMode={exportMode} options={options} />
 
       <HomeCardGrid key={cardListReturnHref} cards={home.cards} totalCount={totalCount} historyKey={cardListReturnHref} exportMode={exportMode} query={query} />
 

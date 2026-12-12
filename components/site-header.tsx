@@ -1,5 +1,6 @@
 "use client";
 
+import { VaultMark, WorkspaceIcon } from "./workspace-icon";
 import { UiText } from "@/components/ui-text";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -19,13 +20,13 @@ export function SiteHeader() {
     <header className="topbar">
       <div className="container topbar-inner">
         <Link href={homeHref} className="brand">
-          Card Vault
+          <VaultMark />Card Vault
           <NavigationStatus />
         </Link>
         <nav className="nav-links" aria-label={locale === "en" ? "Main navigation" : "主导航"}>
-          <Link href="/" className={collectionActive ? "active" : undefined} aria-current={collectionActive ? "page" : undefined}><UiText text="收藏" /><NavigationStatus /></Link>
-          <Link href="/showcase" className={showcaseActive ? "active" : undefined} aria-current={showcaseActive ? "page" : undefined}><UiText text="展示" /><NavigationStatus /></Link>
-          <Link href="/portfolio" className={isActive("/portfolio") ? "active" : undefined} aria-current={isActive("/portfolio") ? "page" : undefined}><UiText text="统计" /><NavigationStatus /></Link>
+          <Link href="/" className={collectionActive ? "active" : undefined} aria-current={collectionActive ? "page" : undefined}><WorkspaceIcon name="collection" /><UiText text="收藏" /><NavigationStatus /></Link>
+          <Link href="/showcase" className={showcaseActive ? "active" : undefined} aria-current={showcaseActive ? "page" : undefined}><WorkspaceIcon name="showcase" /><UiText text="展示" /><NavigationStatus /></Link>
+          <Link href="/portfolio" className={isActive("/portfolio") ? "active" : undefined} aria-current={isActive("/portfolio") ? "page" : undefined}><WorkspaceIcon name="statistics" /><UiText text="统计" /><NavigationStatus /></Link>
         </nav>
         <div className="header-utilities">
           <Link href="/settings" className="header-settings header-tool" aria-current={isActive("/settings") ? "page" : undefined} title={locale === "en" ? "Settings" : "设置"}>

@@ -1,4 +1,3 @@
-const { sha256File } = require("../lib/file-hash");
 const fs = require("node:fs");
 const path = require("node:path");
 const { execFileSync, spawnSync } = require("node:child_process");
@@ -10,15 +9,11 @@ const {
 const { resolveWindowsSigning } = require("./windows-signing");
 const { inspectAuthenticodeSignature, verifyAuthenticodeSignature } = require("./authenticode");
 const { verifyPackagedApplication } = require("./packaged-app");
-const { releasePlan, verifyInstalledDependencies, releaseManifest } = require("./release-plan");
+const { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies, releaseManifest } = require("./release-plan");
 
 const rootDir = path.resolve(__dirname, "..");
 const packageJson = require(path.join(rootDir, "package.json"));
-const distDir = path.join(rootDir, "dist");
-const setupPath = path.join(distDir, `card-vault-${packageJson.version}-setup.exe`);
-const zipPath = path.join(distDir, `card-vault-${packageJson.version}-portable.zip`);
-const unpackedDir = path.join(distDir, "win-unpacked");
-const checksumPath = path.join(distDir, "SHA256SUMS.txt");
+const { distDir, setupPath, zipPath, unpackedDir, checksumPath, manifestPath } = windowsReleasePaths(rootDir, packageJson.version);
 const legacyNsisDirName = "nsis-3.0.4.1-nsis-3.0.4.1";
 const legacyNsisResourcesDirName = "nsis-resources-3.4.1-nsis-resources-3.4.1";
 
@@ -188,8 +183,8 @@ async function main() {
   assertArtifactSize(setupPath, defaultArtifactLimits.installer, "Windows installer");
   assertArtifactSize(zipPath, defaultArtifactLimits.portable, "Portable ZIP");
 
-  const [setupHash, zipHash] = [sha256File(setupPath).toUpperCase(), sha256File(zipPath).toUpperCase()];
-  fs.writeFileSync(checksumPath, `${setupHash}  ${path.basename(setupPath)}\n${zipHash}  ${path.basename(zipPath)}\n`, "utf8");
+  const artifacts = describeArtifacts([setupPath, zipPath]);
+  fs.writeFileSync(checksumPath, formatChecksums(artifacts), "utf8");
   removeArtifact(unpackedDir);
   removeArtifact(`${setupPath}.blockmap`);
   removeArtifact(path.join(distDir, "latest.yml"));
@@ -198,13 +193,9 @@ async function main() {
   run("node", ["scripts/verify-release-artifacts.js"], {
     env: { CARD_VAULT_EXPECTED_SIGNING_MODE: signing.mode === "unsigned" ? "unsigned" : "signed" }
   });
-  const artifacts = [setupPath, zipPath].map(file => ({ name: path.basename(file), bytes: fs.statSync(file).size, sha256: sha256File(file).toUpperCase() }));
-  const manifestPath = path.join(distDir, `release-${packageJson.version}.json`);
   fs.writeFileSync(manifestPath, JSON.stringify(releaseManifest(rootDir, plan, versions, { signingMode: signing.mode, artifacts }), null, 2) + "\n");
 
   process.stdout.write(`\nWindows ${signing.mode === "unsigned" ? "unsigned " : "signed "}release completed.\n`);
-  process.stdout.write(`${path.basename(setupPath)}  SHA256 ${setupHash}\n`);
-  process.stdout.write(`${path.basename(zipPath)}  SHA256 ${zipHash}\n`);
   process.stdout.write(`${path.basename(checksumPath)} written.\n`);
 }
 

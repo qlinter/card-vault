@@ -4,6 +4,7 @@ import { portfolioMoneyAmount as moneyAmount, roundPortfolioValue as money } fro
 import type {
   PortfolioAllocation,
   PortfolioAllocationBreakdown,
+  PortfolioBreakdown,
   PortfolioCardRecord,
   PortfolioConcentration,
   PortfolioConcentrationDimension,
@@ -70,29 +71,40 @@ export function allocationBreakdown(
 }
 
 export function concentrationDimension(items: PortfolioAllocationBreakdown[]): PortfolioConcentrationDimension {
-  const byCurrency = (limit: number): Record<string, number> => {
-    const currencies = new Set(items.flatMap((item) => Object.keys(item.valueShare)));
-    return Object.fromEntries([...currencies].map((currency) => [
-      currency,
-      money(items
-        .map((item) => item.valueShare[currency] ?? 0)
-        .sort((left, right) => right - left)
-        .slice(0, limit)
-        .reduce((sum, share) => sum + share, 0))
-    ]));
-  };
+  const top1ValueShare: Record<string, number> = {};
+  const top3ValueShare: Record<string, number> = {};
   const hhiByCurrency: Record<string, number> = {};
-  for (const currency of new Set(items.flatMap((item) => Object.keys(item.valueShare)))) {
-    hhiByCurrency[currency] = money(items.reduce((sum, item) => sum + Math.pow((item.valueShare[currency] ?? 0) / 100, 2), 0) * 10000);
+  for (const currency of new Set(items.flatMap(item => Object.keys(item.valueShare)))) {
+    const shares = items.map(item => item.valueShare[currency] ?? 0);
+    // Keep the original accumulation order before ranking by value.
+    hhiByCurrency[currency] = money(shares.reduce((sum, share) => sum + Math.pow(share / 100, 2), 0) * 10000);
+    shares.sort((a, b) => b - a);
+    top1ValueShare[currency] = money(shares[0]);
+    top3ValueShare[currency] = money(shares.slice(0, 3).reduce((sum, share) => sum + share, 0));
   }
   const totalCount = items.reduce((sum, item) => sum + item.count, 0);
   return {
     top1CountShare: money(items.length > 0 ? items[0].count / totalCount * 100 : 0),
     top3CountShare: money(items.length > 0 ? items.slice(0, 3).reduce((sum, item) => sum + item.count, 0) / totalCount * 100 : 0),
-    top1ValueShare: byCurrency(1),
-    top3ValueShare: byCurrency(3),
+    top1ValueShare,
+    top3ValueShare,
     hhiByCurrency
   };
+}
+
+export function portfolioConcentration(allocation: PortfolioAllocation): PortfolioConcentration {
+  return {
+    player: concentrationDimension(allocation.byPlayer),
+    sport: concentrationDimension(allocation.bySport),
+    team: concentrationDimension(allocation.byTeam),
+    brand: concentrationDimension(allocation.byBrand),
+    productLine: concentrationDimension(allocation.byProductLine)
+  };
+}
+
+export function comparePortfolioGroups(a: PortfolioBreakdown, b: PortfolioBreakdown) {
+  return b.count - a.count || (b.values.CNY ?? 0) - (a.values.CNY ?? 0)
+    || (b.values.USD ?? 0) - (a.values.USD ?? 0) || a.name.localeCompare(b.name);
 }
 
 export function emptyAllocation(): PortfolioAllocation {
@@ -124,70 +136,45 @@ function addMonthlyAmount(point: PortfolioTimeSeriesPoint, record: PortfolioMone
   }
 }
 
-export function monthlySeries(cards: PortfolioCardRecord[], kind: "purchase" | "sale" | "expense" | "valuation"): PortfolioTimeSeriesPoint[] {
-  const groups = new Map<string, PortfolioTimeSeriesPoint>();
-  for (const card of cards) {
-    const records = kind === "valuation" ? card.valuations : kind === "expense" ? card.expenses : card.transactions.filter((item) => item.kind === kind);
-    for (const record of records) {
-      if ("available" in record && record.available === false) continue;
-      const date: Date | undefined = "valuedAt" in record
-        ? (record.valuedAt instanceof Date ? record.valuedAt : undefined)
-        : (record.occurredAt instanceof Date ? record.occurredAt : undefined);
-      if (!date) continue;
-      const month = date.toISOString().slice(0, 7);
-      const point: PortfolioTimeSeriesPoint = groups.get(month) ?? { month, count: 0, values: {} };
-      point.count += 1;
-      addMonthlyAmount(point, record as PortfolioMoneyRecord);
-      groups.set(month, point);
-    }
-  }
-  return [...groups.values()].sort((left, right) => left.month.localeCompare(right.month));
+type MonthlyGroup = Map<string, PortfolioTimeSeriesPoint>;
+
+function addMonthly(group: MonthlyGroup, record: PortfolioMoneyRecord, date: Date | undefined, count = 1, sign = 1) {
+  if (!(date instanceof Date) || Number.isNaN(date.getTime())) return;
+  const month = date.toISOString().slice(0, 7);
+  const point = group.get(month) ?? { month, count: 0, values: {} };
+  point.count += count;
+  addMonthlyAmount(point, record, sign);
+  group.set(month, point);
 }
 
-export function monthlyActivitySeries(cards: PortfolioCardRecord[]): {
-  purchases: PortfolioTimeSeriesPoint[];
-  grading: PortfolioTimeSeriesPoint[];
-  sales: PortfolioTimeSeriesPoint[];
-} {
-  const groups = {
-    purchases: new Map<string, PortfolioTimeSeriesPoint>(),
-    grading: new Map<string, PortfolioTimeSeriesPoint>(),
-    sales: new Map<string, PortfolioTimeSeriesPoint>()
-  };
-
-  const add = (
-    kind: keyof typeof groups,
-    record: PortfolioMoneyRecord,
-    sign = 1,
-    quantity = 0
-  ) => {
-    const date = record.occurredAt instanceof Date ? record.occurredAt : record.createdAt;
-    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return;
-    const month = date.toISOString().slice(0, 7);
-    const point: PortfolioTimeSeriesPoint = groups[kind].get(month) ?? { month, count: 0, values: {} };
-    point.count += quantity;
-    addMonthlyAmount(point, record, sign);
-    groups[kind].set(month, point);
-  };
-
+export function monthlyPortfolioSeries(cards: PortfolioCardRecord[]) {
+  const group = (): MonthlyGroup => new Map();
+  const purchases = group(), sales = group(), expenses = group(), valuations = group();
+  const activity = { purchases: group(), sales: group(), grading: group() };
+  // Time series count dated records. Activity counts physical cards and includes related fees.
+  const activityDate = (row: PortfolioMoneyRecord) => row.occurredAt instanceof Date ? row.occurredAt : row.createdAt;
   for (const card of cards) {
-    for (const transaction of card.transactions) {
-      if (transaction.kind === "purchase") add("purchases", transaction, 1, transaction.quantity ?? 1);
-      if (transaction.kind === "sale") add("sales", transaction, 1, transaction.quantity ?? 1);
+    for (const row of card.transactions) {
+      if (row.kind !== "purchase" && row.kind !== "sale") continue;
+      const purchase = row.kind === "purchase";
+      addMonthly(purchase ? purchases : sales, row, row.occurredAt);
+      addMonthly(purchase ? activity.purchases : activity.sales, row, activityDate(row), row.quantity ?? 1);
     }
-    for (const expense of card.expenses) {
-      if (expense.context === "purchase") add("purchases", expense);
-      else if (expense.context === "sale") add("sales", expense, -1);
-      else add("grading", expense, 1, 1);
+    for (const row of card.expenses) {
+      addMonthly(expenses, row, row.occurredAt);
+      const date = activityDate(row);
+      if (row.context === "purchase") addMonthly(activity.purchases, row, date, 0);
+      else if (row.context === "sale") addMonthly(activity.sales, row, date, 0, -1);
+      else addMonthly(activity.grading, row, date);
+    }
+    for (const row of card.valuations) {
+      if (row.available !== false) addMonthly(valuations, row, row.valuedAt);
     }
   }
-
-  const sorted = (group: Map<string, PortfolioTimeSeriesPoint>) => [...group.values()]
-    .sort((left, right) => left.month.localeCompare(right.month));
+  const sorted = (series: MonthlyGroup) => [...series.values()].sort((a, b) => a.month.localeCompare(b.month));
   return {
-    purchases: sorted(groups.purchases),
-    grading: sorted(groups.grading),
-    sales: sorted(groups.sales)
+    timeSeries: { purchases: sorted(purchases), sales: sorted(sales), expenses: sorted(expenses), valuations: sorted(valuations) },
+    activitySeries: { purchases: sorted(activity.purchases), grading: sorted(activity.grading), sales: sorted(activity.sales) }
   };
 }
 

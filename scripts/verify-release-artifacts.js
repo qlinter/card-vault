@@ -1,4 +1,4 @@
-const { sha256File } = require("../lib/file-hash");
+const { windowsReleasePaths, describeArtifacts, formatChecksums } = require("./release-plan");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -9,16 +9,7 @@ const { verifyPackagedApplication } = require("./packaged-app");
 
 const rootDir = path.resolve(__dirname, "..");
 const packageJson = require(path.join(rootDir, "package.json"));
-const distDir = path.join(rootDir, "dist");
-const setupPath = path.join(distDir, `card-vault-${packageJson.version}-setup.exe`);
-const zipPath = path.join(distDir, `card-vault-${packageJson.version}-portable.zip`);
-const checksumPath = path.join(distDir, "SHA256SUMS.txt");
-const unpackedDir = path.join(distDir, "win-unpacked");
-
-
-function escapeRegExp(value) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
+const { setupPath, zipPath, checksumPath, unpackedDir } = windowsReleasePaths(rootDir, packageJson.version);
 
 function runPowerShell(command) {
   const result = spawnSync("powershell.exe", ["-NoProfile", "-Command", command], { windowsHide: true, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
@@ -107,15 +98,14 @@ function main() {
   }
   verifyPortableArchive(detectedSigningMode);
   assert.ok(fs.existsSync(checksumPath), `校验清单不存在：${checksumPath}`);
-  const checksums = fs.readFileSync(checksumPath, "utf8");
-  assert.match(checksums, new RegExp(`${sha256File(setupPath).toUpperCase()}\\s+${escapeRegExp(path.basename(setupPath))}`));
-  assert.match(checksums, new RegExp(`${sha256File(zipPath).toUpperCase()}\\s+${escapeRegExp(path.basename(zipPath))}`));
+  const artifacts = describeArtifacts([setupPath, zipPath]);
+  const checksums = fs.readFileSync(checksumPath, "utf8").replace(/\r\n/g, "\n");
+  assert.equal(checksums.trimEnd(), formatChecksums(artifacts).trimEnd(), "SHA256SUMS.txt does not match the two artifacts");
   process.stdout.write(`Release artifacts verified for v${packageJson.version} (${detectedSigningMode}).\n`);
   if (detectedSigningMode === "unsigned") {
     process.stdout.write("Warning: Windows may show Unknown Publisher or SmartScreen warnings for these unsigned artifacts.\n");
   }
-  process.stdout.write(`${path.basename(setupPath)}  SHA256 ${sha256File(setupPath).toUpperCase()}\n`);
-  process.stdout.write(`${path.basename(zipPath)}  SHA256 ${sha256File(zipPath).toUpperCase()}\n`);
+  for (const artifact of artifacts) process.stdout.write(`${artifact.name}  SHA256 ${artifact.sha256}\n`);
 }
 
 main();

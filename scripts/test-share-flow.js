@@ -3,7 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
 const {
-  decodeHtmlAttribute,
+  appendActionFields,
   fetchPage,
   fileDatabaseUrl,
   findAvailablePort,
@@ -20,40 +20,9 @@ function assertIncludes(html, expected, label) {
   }
 }
 
-function shareActionFields(html) {
-  const shareForm = html.match(/<form class="share-form"[\s\S]*?<\/form>/)?.[0];
-  if (!shareForm) {
-    throw new Error("Share edit page does not contain the expected form.");
-  }
-
-  const fields = [...shareForm.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g)]
-    .map((match) => [match[1], decodeHtmlAttribute(match[2])]);
-  if (fields.length === 0) {
-    throw new Error("Share edit form does not contain a Server Action reference.");
-  }
-  return fields;
-}
-
-function formActionFields(html, submitLabel) {
-  const form = [...html.matchAll(/<form[\s\S]*?<\/form>/g)]
-    .map((match) => match[0])
-    .find((candidate) => candidate.includes(submitLabel));
-  if (!form) {
-    throw new Error(`Page does not contain the form for: ${submitLabel}`);
-  }
-  const fields = [...form.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g)]
-    .map((match) => [match[1], decodeHtmlAttribute(match[2])]);
-  if (fields.length === 0) {
-    throw new Error(`Form does not contain a Server Action reference: ${submitLabel}`);
-  }
-  return fields;
-}
-
 async function submitExport(baseUrl, html, submitLabel, exportMode) {
   const formData = new FormData();
-  for (const [name, value] of formActionFields(html, submitLabel)) {
-    formData.append(name, value);
-  }
+  appendActionFields(formData, html, submitLabel);
   formData.append("exportMode", exportMode);
   return fetch(`${baseUrl}/shares/e2e-share-1/export`, {
     method: "POST",
@@ -64,10 +33,7 @@ async function submitExport(baseUrl, html, submitLabel, exportMode) {
 
 async function submitShareEdit(baseUrl, editPage) {
   const formData = new FormData();
-  formData.set("editVersion", decodeHtmlAttribute(editPage.match(/name="editVersion" value="([^"]*)"/)?.[1] || ""));
-  for (const [name, value] of shareActionFields(editPage)) {
-    formData.append(name, value);
-  }
+  appendActionFields(formData, editPage, '<form class="share-form"');
 
   const fields = {
     cardIds: "e2e-card-1",

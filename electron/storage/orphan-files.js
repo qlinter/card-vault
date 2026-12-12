@@ -1,14 +1,13 @@
 const fs = require("node:fs");
+const { mediaDirectories } = require("../../lib/storage-paths-core");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { inspectDataFolder } = require("./health");
 const { mapProgress, reportProgress } = require("./progress");
 
-const orphanDirectoryByType = { cardImage: "uploads", queueSource: "entry-queue", shareCover: "share-covers", shareBackground: "share-backgrounds" };
-
 function resolveSafeOrphanPath(dataDir, orphanFile) {
-  const directory = orphanDirectoryByType[orphanFile?.type];
+  const directory = mediaDirectories[orphanFile?.type];
   if (!directory || typeof orphanFile?.path !== "string") return null;
   const expectedDirectory = path.resolve(dataDir, directory);
   const candidate = path.resolve(dataDir, orphanFile.path);

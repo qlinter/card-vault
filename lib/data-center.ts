@@ -70,11 +70,9 @@ function validateInitial(raw: Record<string, string | boolean>) {
   return { values, data, quantity };
 }
 async function findMatch(tx: Prisma.TransactionClient, values: Record<string, string | boolean>) {
-  if (values.id) return tx.card.findUniqueOrThrow({ where: { id: String(values.id) }, include: evidenceInclude });
-  const where: Prisma.CardWhereInput = values.certNumber ? { certNumber: String(values.certNumber) } : {
-    playerName: String(values.playerName ?? ""), cardTitle: String(values.cardTitle ?? ""), sport: String(values.sport ?? ""),
-    year: values.year ? String(values.year) : null, parallel: values.parallel ? String(values.parallel) : null, serialNumber: values.serialNumber ? String(values.serialNumber) : null
-  };
+  const match = importMatch(values);
+  const { kind, ...where } = match;
+  if (kind === "id") return tx.card.findUniqueOrThrow({ where: { id: match.id }, include: evidenceInclude });
   const matches = await tx.card.findMany({ where, take: 2, include: evidenceInclude });
   if (matches.length > 1) throw new Error("匹配到多张卡牌，请映射明确的卡牌 ID。");
   return matches[0] ?? null;

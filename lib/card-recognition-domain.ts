@@ -1,28 +1,4 @@
-export const cardRecognitionFields = [
-  "playerName",
-  "cardTitle",
-  "sport",
-  "team",
-  "year",
-  "brand",
-  "productLine",
-  "subsetName",
-  "parallel",
-  "cardNumber",
-  "serialNumber",
-  "serialRange",
-  "isRookie",
-  "isAutograph",
-  "autoType",
-  "isPatch",
-  "patchType",
-  "gradingCompany",
-  "grade",
-  "certNumber",
-  "publicDescription"
-] as const;
-
-export type CardRecognitionField = (typeof cardRecognitionFields)[number];
+type CardRecognitionField = keyof typeof fieldLabels;
 export type CardRecognitionSuggestion = Partial<
   Record<CardRecognitionField, string | boolean>
 >;
@@ -35,7 +11,7 @@ export type CardRecognitionResult = {
   confidence: CardRecognitionConfidence;
 };
 
-const fieldLabels: Record<CardRecognitionField, string> = {
+const fieldLabels = {
   playerName: "卡牌主体",
   cardTitle: "卡牌名称",
   sport: "运动类型",
@@ -58,6 +34,8 @@ const fieldLabels: Record<CardRecognitionField, string> = {
   certNumber: "证书号",
   publicDescription: "展示描述"
 };
+
+export const cardRecognitionFields = Object.keys(fieldLabels) as CardRecognitionField[];
 
 const booleanRecognitionFields = new Set<CardRecognitionField>([
   "isRookie",

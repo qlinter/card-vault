@@ -4,27 +4,28 @@ import { studioAssetVersion, studioCropInfo } from "./studio-crop";
 import { cardImageOrder } from "./card-image-order.ts";
 import "server-only";
 import { studioImageUrl } from "./showcase-source.ts";
-import { studioFilename, studioFiles, studioFileStatus, oversized } from "./studio-file.js";
+import { existsSync } from "node:fs";
+import { activeJob, changeJobs, pendingRevision, readJobs } from "./studio-jobs.ts";
+import { studioFilename, studioFiles, studioFileStatus } from "./studio-file.js";
 import type { StudioCard } from "./studio-file.js";
 import { randomUUID } from "node:crypto";
-import { lstat, realpath, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { lstat, realpath, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { getStudioAiSettings, hasStudioKey } from "./ai-settings";
-import { inspectStudioOrientation } from "./studio-orientation";
-import { editStudioImage, StudioModerationError } from "./studio-provider";
-import { singleCardStudioEdit, studioReferenceImages } from "./studio-card-edit";
 import { prisma } from "./prisma";
-import { getUploadsDir, getThumbnailsDir, resolveDataDir } from "./storage-paths";
+import { getThumbnailsDir, resolveDataDir } from "./storage-paths";
 
-const select = {
-  id: true, cardTitle: true, certNumber: true, gradingCompany: true, grade: true,
+export const studioCardSelect = {
+  id: true, cardTitle: true,
   images: { take: 1, orderBy: cardImageOrder, select: { id: true, path: true, rotation: true } }
 };
+export const studioQueueFile = () => path.join(resolveDataDir(), "studio-queue.json");
 const directory = () => path.join(resolveDataDir(), "studio-images");
 export function studioFile(card: StudioCard) {
-  const name = studioFilename(card);
-  return name ? path.join(directory(), name) : null;
+  const folder = directory();
+  const name = studioFilename(card, item => existsSync(path.join(folder,item)));
+  return name ? path.join(folder, name) : null;
 }
 export async function removeStudioFile(file: string | null) {
   if (!file) return;
@@ -50,25 +51,51 @@ export async function showcasePhotos(card: StudioCard, preferStudio: boolean) {
   return [{ id: "studio-" + card.images[0].id, path: studioImageUrl(card.id), rotation: 0 }];
 }
 
-export async function studioInventory() {
+type PendingCard = {
+  id:string; title:string; player:string; number:string; serial:string; path:string; rotation:number;
+};
+
+export async function studioInventory(settings = getStudioAiSettings(), includeBatch = false) {
   const [cards, files] = await Promise.all([
-    prisma.card.findMany({ select: { id: true, cardTitle: true, images: select.images }, orderBy: { id: "asc" } }),
+    prisma.card.findMany({
+      select: { ...studioCardSelect, playerName:includeBatch, cardNumber:includeBatch, serialNumber:includeBatch, serialRange:includeBatch },
+      orderBy: { id: "asc" }
+    }),
     studioFiles(directory())
   ]);
-  const pending: string[] = [];
+  const batchCards: PendingCard[] = [];
+  const pending: string[] = [], previews: {id:string; title:string}[] = [];
+  const queue = readJobs(studioQueueFile());
+  const active = new Set(queue.jobs.filter(activeJob).map(job => job.version));
+  const versions = new Map<string,string>();
+  const titles = new Map(queue.jobs.map(job => [job.id, ""]));
   let ready = 0, missingFront = 0;
   for (const card of cards) {
-    const name = studioFilename(card);
+    if (titles.has(card.id)) titles.set(card.id, card.cardTitle);
+    const name = studioFilename(card, item => files.has(item));
     if (!name) { missingFront++; continue; }
+    if (files.has(name + ".preview") && !active.has(name)) previews.push({id:card.id,title:card.cardTitle});
+    versions.set(card.id,name);
     const status = studioFileStatus(files, name);
     if (status === "ready") ready++;
-    else if (status === "missing") pending.push(card.id);
+    else if (status === "missing" && !active.has(name)) {
+      pending.push(card.id);
+      if (includeBatch) batchCards.push({
+        id:card.id, title:card.cardTitle, player:card.playerName, number:card.cardNumber ?? "",
+        serial:[card.serialNumber,card.serialRange].filter(Boolean).join("/"),
+        path:card.images[0].path, rotation:card.images[0].rotation
+      });
+    }
   }
-  return { ready, pending, missingFront };
+  const jobs = queue.jobs.map(job => ({...job, title:titles.get(job.id) ?? "", stale:versions.get(job.id)!==job.version}));
+  const revision = pendingRevision(pending.map(id => versions.get(id)!),settings);
+  const { style, archive, album, imageModel } = settings;
+  const batch = includeBatch ? { revision, cards:batchCards, style, archive, album, imageModel } : undefined;
+  return { ready, pending, revision, missingFront, review:previews.length, previews, paused:queue.paused, jobs, versions, batch };
 }
 
 export async function fileForCard(id: string) {
-  const card = await prisma.card.findUnique({ where: { id }, select });
+  const card = await prisma.card.findUnique({ where: { id }, select: studioCardSelect });
   return card && studioFile(card);
 }
 
@@ -77,16 +104,22 @@ async function fileStat(file: string) {
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; throw error; }
 }
 export async function singleStudioStatus(id: string) {
-  const file = await fileForCard(id);
-  if (!file) return null;
+  const card = await prisma.card.findUnique({where:{id},select:{...studioCardSelect,playerName:true}});
+  const file = card && studioFile(card);
+  if (!card || !file) return null;
   const [ready, lock, candidate, failure] = await Promise.all(["", ".lock", ".preview", ".error"].map(suffix => fileStat(file + suffix)));
-  return { version: path.basename(file), assetVersion: ready ? studioAssetVersion(file, ready) : null, ready: Boolean(ready), generating: Boolean(lock && Date.now() - lock.mtimeMs < studioLockTimeout),
-    candidate: candidate ? String(candidate.mtimeMs) : null, failure: failure ? await readFile(file + ".error", "utf8").catch(() => "") || "generation" : null, hasKey: hasStudioKey() };
+  const queue = readJobs(studioQueueFile());
+  const version = path.basename(file);
+  const job = queue.jobs.find(item => item.version === version && activeJob(item));
+  return { title:card.cardTitle, player:card.playerName, frontPath:card.images[0].path, frontId:card.images[0].id, rotation:card.images[0].rotation, state:job?.state, paused: Boolean(job && queue.paused && job.state==="waiting"), version, assetVersion: ready ? studioAssetVersion(file, ready) : null, ready: Boolean(ready), generating: Boolean(job || lock && Date.now() - lock.mtimeMs < studioLockTimeout),
+    candidate: candidate && job?.state!=="running" ? studioAssetVersion(file,candidate) : null, failure: failure ? await readFile(file + ".error", "utf8").catch(() => "") || "generation" : null, hasKey: hasStudioKey() };
 }
+
+export class StudioConflictError extends Error {}
 
 async function currentStudioFile(id: string, version: string) {
   const file = await fileForCard(id);
-  if (!file || path.basename(file) !== version) throw new Error("首图已更改，请刷新后重试。");
+  if (!file || path.basename(file) !== version) throw new StudioConflictError("首图已更改，请刷新后重试。");
   return file;
 }
 
@@ -100,11 +133,12 @@ export async function uploadStudioPreview(id: string, version: string, image: Fi
     const { buffer } = await prepareImageUpload(image, "展馆图");
     await sharp(buffer, { limitInputPixels: maxDecodedImagePixels, failOn: "warning" })
       .autoOrient().png().toFile(temp);
-    if (await fileForCard(id) !== file) throw new Error("首图已更改，请刷新后重试。");
+    if (await fileForCard(id) !== file) throw new StudioConflictError("首图已更改，请刷新后重试。");
     await rename(temp, file + ".preview");
+    await removeStudioFile(file + ".error");
     if (await fileForCard(id) !== file) {
       await removeStudioFile(file + ".preview");
-      throw new Error("首图已更改，请刷新后重试。");
+      throw new StudioConflictError("首图已更改，请刷新后重试。");
     }
   } finally {
     await unlink(temp).catch(() => {});
@@ -112,70 +146,53 @@ export async function uploadStudioPreview(id: string, version: string, image: Fi
   }
 }
 
-export async function reviewStudioImage(id: string, version: string, candidate: string, adopt: boolean) {
+export async function reviewStudioImage(id: string, version: string, candidate: string, adopt: boolean, assetVersion?: string | null) {
   const file = await currentStudioFile(id, version);
   const unlock = await lockStudioFile(file);
   try {
     const preview = file + ".preview";
-    const current = await fileStat(preview);
-    if (!current || String(current.mtimeMs) !== candidate) throw new Error("预览已更新，请刷新后重试。");
+    const checkVersions = async () => {
+      const [current,accepted,front] = await Promise.all([fileStat(preview),fileStat(file),fileForCard(id)]);
+      if (front!==file) throw new StudioConflictError("首图已更改，请刷新后重试。");
+      if (!current || studioAssetVersion(file,current)!==candidate ||
+          (assetVersion!==undefined && (accepted ? studioAssetVersion(file,accepted) : null)!==assetVersion)) {
+        throw new StudioConflictError("预览已更新，请刷新后重试。");
+      }
+    };
+    await checkVersions();
     if (adopt) {
-      if (await fileForCard(id) !== file) throw new Error("首图已更改，请刷新后重试。");
+      const bytes = await readStudioPreview(version,true,candidate);
+      if (!bytes) throw new StudioConflictError("预览已更新，请刷新后重试。");
+      try {
+        const png = sharp(bytes,{limitInputPixels:maxDecodedImagePixels,failOn:"warning"});
+        if ((await png.metadata()).format !== "png") throw new Error();
+        await png.stats();
+      } catch { throw new Error("预览图片损坏，请放弃新图后重试。"); }
+      await checkVersions();
       await rename(preview, file);
-      await removeStudioFile(file + ".error");
+      await removeStudioFile(file + ".crop.json");
       await removeStudioFile(path.join(getThumbnailsDir(), "studio", path.basename(file) + ".webp"));
     } else await unlink(preview);
+    await removeStudioFile(file + ".error");
+    const queueFile = studioQueueFile();
+    if (existsSync(queueFile)) changeJobs(queueFile,queue=>{
+      const job = queue.jobs.find(item=>item.version===version && !activeJob(item));
+      if (!job) return;
+      if (adopt) { job.state="done"; delete job.reason; }
+      else queue.jobs=queue.jobs.filter(item=>item!==job);
+    });
   } finally { await unlock(); }
 }
 
-export async function readStudioPreview(name: string, candidate: boolean) {
+export async function readStudioPreview(name: string, candidate: boolean, expected?:string|null) {
   if (!name.endsWith(".png") || name !== path.basename(name) || /[\\/:]/.test(name) || [...name].some(char => char.charCodeAt(0) < 32)) return null;
   const file = path.join(directory(), name + (candidate ? ".preview" : ""));
   const entry = await lstat(file).catch(() => null);
   if (!entry?.isFile() || path.dirname(await realpath(file)) !== await realpath(directory())) return null;
-  return readFile(file);
-}
-
-export async function generateStudioImage(id: string, previewVersion?: string) {
-  const card = await prisma.card.findUnique({ where: { id }, select });
-  if (!card || !card.images.length) throw new Error("卡牌没有可用的正面图。");
-  const file = studioFile(card)!;
-  if (previewVersion && previewVersion !== path.basename(file)) throw new Error("首图已更改，请刷新后重试。");
-  if (!previewVersion && await existingStudioFile(card)) return;
-  await mkdir(directory(), { recursive: true });
-  const unlock = await lockStudioFile(file);
-  const temp = file + "." + randomUUID() + ".tmp";
+  const handle = await open(file,"r").catch(()=>null);
+  if (!handle) return null;
   try {
-    if (await fileStat(file + ".preview") || (!previewVersion && await existingStudioFile(card))) return;
-    const settings = getStudioAiSettings();
-    if (!settings.apiKey) throw new Error("请先在设置中保存 OpenAI API Key。");
-    const front = card.images[0];
-    if (!/^\/media\/[\w.-]+\.(?:webp|jpe?g|png)$/i.test(front.path)) throw new Error("无法读取卡牌正面图。");
-    const oriented = await sharp(path.join(getUploadsDir(), path.basename(front.path))).autoOrient().toBuffer();
-    const photo = await sharp(oriented).rotate(front.rotation).resize({ width: 2048, height: 2048, fit: "inside", withoutEnlargement: true }).png().toBuffer();
-    const isOversized = oversized(card);
-    const direction = isOversized ? { rotation: 0, layout: "portrait" as const } : await inspectStudioOrientation(photo, settings);
-    const frontPng = direction?.rotation ? await sharp(photo).rotate(direction.rotation).png().toBuffer() : photo;
-    const references = await studioReferenceImages(
-      path.join(process.cwd(), "public", "studio-style", "portrait.png")
-    );
-    const edit = singleCardStudioEdit(card, frontPng, references, direction?.layout, isOversized);
-    const png = await editStudioImage(settings, edit.prompt, "1088x1456", edit.images);
-    await writeFile(temp, png);
-    const destination = previewVersion ? file + ".preview" : file;
-    await rename(temp, destination);
-    await removeStudioFile(file + ".error");
-    // Another edit may have retired this upload while the external request was running.
-    if (await fileForCard(id) !== file) await removeStudioFile(destination);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "";
-    const reason = error instanceof StudioModerationError ? error.failureRecord()
-      : message.includes("API Key") ? "key" : message.includes("HTTP 429") ? "quota"
-      : /HTTP 40[13]/.test(message) ? "access" : "generation";
-    await writeFile(file + ".error", reason).catch(() => {});
-    throw error;
-  } finally {
-    await unlock();
-    await unlink(temp).catch(() => {});
-  }
+    if (expected && expected!==studioAssetVersion(name,await handle.stat())) return null;
+    return await handle.readFile();
+  } finally { await handle.close(); }
 }

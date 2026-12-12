@@ -1,5 +1,5 @@
-.scout-page { display: grid; gap: 1rem; --shadow-soft: 0 4px 14px rgb(28 34 45 / .035); }
-.scout-page .panel { min-width: 0; margin: 0; padding: 1rem; }
+.scout-page { display: grid; gap: var(--section-gap); }
+.scout-page .panel { min-width: 0; margin: 0; }
 .scout-page h2 { margin: 0 0 .8rem; font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .scout-page h3 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.5; overflow-wrap: anywhere; }
 .scout-keyword-form { display: flex; align-items: end; gap: .65rem; }
@@ -8,7 +8,7 @@
 .scout-keyword-form > button { flex-shrink: 0; }
 .scout-links { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; margin-top: 1rem; }
 .scout-platform { display: grid; grid-template-columns: 56px minmax(0, 1fr) 18px; align-items: center; gap: .8rem; min-width: 0; min-height: 74px; padding: .8rem .9rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); text-decoration: none; }
-.scout-platform:hover { border-color: var(--line-strong); background: var(--surface-soft); }
+.scout-platform:hover { border-color: var(--selection-edge); background: var(--row-hover); }
 .scout-platform:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .scout-platform strong { font-size: var(--text-md); font-weight: var(--weight-semibold); overflow-wrap: anywhere; }
 .scout-platform-mark { display: flex; align-items: center; justify-content: center; width: 56px; height: 42px; }

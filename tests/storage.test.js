@@ -119,6 +119,18 @@ test("backup refuses a database/media race and removes the incomplete backup", (
   assert.equal(backupFiles.some((name) => name.endsWith("dev.db")), false);
 });
 
+test("restored studio jobs wait for confirmation without changing the source backup", t=>{
+  const {root,manager}=createTestManager(t);
+  seedCardVaultData(manager);
+  manager.chooseBackupDir(path.join(root,"queue-backups"));
+  const queue=path.join(path.dirname(manager.getDbPath()),"studio-queue.json");
+  fs.writeFileSync(queue,JSON.stringify({paused:false,jobs:[{state:"waiting"}]}));
+  const backup=manager.backupDataFolder();
+  manager.restoreDataFolder(backup.backupPath);
+  assert.equal(JSON.parse(fs.readFileSync(queue,"utf8")).paused,true);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(backup.backupPath,"studio-queue.json"),"utf8")).paused,false);
+});
+
 test("backup and restore preserve mixed payments and manual rate revisions", (t) => {
   const { root, manager } = createTestManager(t);
   seedCardVaultData(manager);
@@ -261,6 +273,31 @@ test("data health reports missing references and unreferenced media", (t) => {
   const unhealthy = manager.inspectDataFolder();
   assert.equal(unhealthy.ok, false);
   assert.equal(unhealthy.missingFiles.length, 1);
+});
+
+test("health checks distinguish drafts from card uploads and share assets with identical filenames", t => {
+  const { manager } = createTestManager(t);
+  seedCardVaultData(manager);
+  const db = new DatabaseSync(manager.getDbPath());
+  try {
+    db.prepare("INSERT INTO CardEntryDraft(id, valuesJson) VALUES('draft', ?)").run(JSON.stringify({
+      draftImages: [{ path: "/media/draft-only.png" }, { path: "/media/draft-missing.jpg" }]
+    }));
+    db.prepare("UPDATE ShareCollection SET backgroundImagePath = '/share-backgrounds/cover.jpg'").run();
+  } finally { db.close(); }
+  fs.writeFileSync(path.join(manager.getUploadsDir(), "draft-only.png"), "draft");
+  fs.writeFileSync(path.join(manager.getUploadsDir(), "cover.jpg"), "unrelated");
+  const health = manager.inspectDataFolder();
+  assert.deepEqual(health.missingFiles, [
+    { type: "shareBackground", path: "/share-backgrounds/cover.jpg" },
+    { type: "draftImage", path: "/media/draft-missing.jpg" }
+  ]);
+  assert.deepEqual(health.orphanFiles, [
+    { type: "cardImage", path: path.join("uploads", "cover.jpg") },
+    { type: "shareBackground", path: path.join("share-backgrounds", "background.jpg") }
+  ]);
+  assert.equal(health.counts.shareCovers, 1);
+  assert.equal(health.counts.shareBackgrounds, 1);
 });
 
 test("unsupported media paths fail health checks and block cleanup without deleting files", (t) => {

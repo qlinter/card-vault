@@ -108,6 +108,9 @@ function ProfitBars({ position }: { position: CurrencyPosition }) {
 
 function PositionPanel({ position, days }: { position: CurrencyPosition; days: HoldingSnapshot[] }) {
   const currency = position.currency;
+  function amountRow(label: string, amount: bigint | null) {
+    return <span><UiText text={label} /><strong>{amount === null ? "-" : formatMinorMoney(amount, currency)}</strong></span>;
+  }
   return (
     <div className="financial-position-panel">
       <div className="financial-key-metrics">
@@ -121,20 +124,20 @@ function PositionPanel({ position, days }: { position: CurrencyPosition; days: H
         <details className="financial-breakdown">
           <summary><span><UiText text={"成本明细"} /></span><strong>{formatMinorMoney(position.remainingCostMinor, currency)}</strong></summary>
           <div>
-            <span><UiText text={"累计买入金额 "} /><strong>{formatMinorMoney(position.purchaseAmountMinor, currency)}</strong></span>
-            <span><UiText text={"买入成本费用 "} /><strong>{formatMinorMoney(position.purchaseExpenseMinor, currency)}</strong></span>
-            <span><UiText text={"评级成本费用 "} /><strong>{formatMinorMoney(position.gradingExpenseMinor, currency)}</strong></span>
-            <span><UiText text={"当前剩余成本 "} /><strong>{formatMinorMoney(position.remainingCostMinor, currency)}</strong></span>
-            <span><UiText text={"平均单张成本 "} /><strong>{position.averageCostMinor === null ? "-" : formatMinorMoney(position.averageCostMinor, currency)}</strong></span>
+            {amountRow("累计买入金额 ", position.purchaseAmountMinor)}
+            {amountRow("买入成本费用 ", position.purchaseExpenseMinor)}
+            {amountRow("评级成本费用 ", position.gradingExpenseMinor)}
+            {amountRow("当前剩余成本 ", position.remainingCostMinor)}
+            {amountRow("平均单张成本 ", position.averageCostMinor)}
           </div>
         </details>
         <details className="financial-breakdown">
           <summary><span><UiText text={"出售与收益"} /></span><strong>{formatMinorMoney(position.netSaleAmountMinor, currency)}</strong></summary>
           <div>
-            <span><UiText text={"累计出售金额 "} /><strong>{formatMinorMoney(position.grossSaleAmountMinor, currency)}</strong></span>
-            <span><UiText text={"出售费用 "} /><strong>{formatMinorMoney(position.saleExpenseMinor, currency)}</strong></span>
-            <span><UiText text={"出售净收入 "} /><strong>{formatMinorMoney(position.netSaleAmountMinor, currency)}</strong></span>
-            <span><UiText text={"已结转成本 "} /><strong>{formatMinorMoney(position.realizedCostMinor, currency)}</strong></span>
+            {amountRow("累计出售金额 ", position.grossSaleAmountMinor)}
+            {amountRow("出售费用 ", position.saleExpenseMinor)}
+            {amountRow("出售净收入 ", position.netSaleAmountMinor)}
+            {amountRow("已结转成本 ", position.realizedCostMinor)}
             <span><UiText text={"已实现盈亏 "} /><strong className={profitClass(position.realizedProfitMinor)}>{signedMoney(position.realizedProfitMinor, currency)}</strong></span>
           </div>
         </details>

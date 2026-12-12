@@ -36,30 +36,14 @@ export function resolveConfiguredDataDir(env: StorageEnv = process.env): string 
   }
 }
 
-export function resolveDataDir(env: StorageEnv = process.env): string {
-  return paths.resolveDataDir(process.cwd(), env);
+function fromProject(resolve: typeof paths.resolveDataDir) {
+  return (env: StorageEnv = process.env) => resolve(process.cwd(), env);
 }
 
-export function resolveDatabasePath(env: StorageEnv = process.env): string {
-  return paths.resolveDbPath(process.cwd(), env);
-}
-
-export function getUploadsDir(env: StorageEnv = process.env): string {
-  return paths.resolveUploadsDir(process.cwd(), env);
-}
-
-export function getThumbnailsDir(env: StorageEnv = process.env): string {
-  return paths.resolveThumbnailsDir(process.cwd(), env);
-}
-
-export function getEntryQueueDir(env: StorageEnv = process.env): string {
-  return paths.resolveEntryQueueDir(process.cwd(), env);
-}
-
-export function getShareCoversDir(env: StorageEnv = process.env): string {
-  return paths.resolveShareCoversDir(process.cwd(), env);
-}
-
-export function getShareBackgroundsDir(env: StorageEnv = process.env): string {
-  return paths.resolveShareBackgroundsDir(process.cwd(), env);
-}
+export const resolveDataDir = fromProject(paths.resolveDataDir);
+export const resolveDatabasePath = fromProject(paths.resolveDbPath);
+export const getUploadsDir = fromProject(paths.resolveUploadsDir);
+export const getThumbnailsDir = fromProject(paths.resolveThumbnailsDir);
+export const getEntryQueueDir = fromProject(paths.resolveEntryQueueDir);
+export const getShareCoversDir = fromProject(paths.resolveShareCoversDir);
+export const getShareBackgroundsDir = fromProject(paths.resolveShareBackgroundsDir);

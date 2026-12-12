@@ -2,12 +2,12 @@ import { mergePortfolioFinancials, finishPortfolioFinancials } from "./portfolio
 import { createPortfolioHistoryAccumulator } from "./portfolio-batch-history.ts";
 import { mergeGroups, finalizeAllocation, mergeSeries } from "./portfolio-batch-groups.ts";
 import { compareCollectionStatuses } from "./card-domain.ts";
-import { concentrationDimension } from "./portfolio-analysis-statistics.ts";
-import type { PortfolioBreakdown, PortfolioCardRecord, PortfolioScope, PortfolioSnapshot } from "./portfolio-analysis-types.ts";
+import { comparePortfolioGroups, portfolioConcentration } from "./portfolio-analysis-statistics.ts";
+import type { PortfolioCardRecord, PortfolioScope, PortfolioSnapshot } from "./portfolio-analysis-types.ts";
 import type { FinancialConfig } from "./financial-reporting.ts";
 import { buildReportingPortfolio } from "./portfolio-reporting.ts";
 import { buildPortfolioPositionReviews, buildPortfolioValuationChanges } from "./portfolio-insights.ts";
-import { buildPortfolioQualityCards } from "./portfolio-quality.ts";
+import { buildPortfolioQualityCards, compareQualityCards, portfolioQualityMetrics } from "./portfolio-quality.ts";
 import { roundPortfolioValue as money } from "./portfolio-number.ts";
 /** Only aggregate results survive each batch; transaction and valuation arrays are released. */
 export function createPortfolioBatchAccumulator(scope: PortfolioScope, config: FinancialConfig, asOf: Date, startMonth?: string, options: {
@@ -20,7 +20,7 @@ export function createPortfolioBatchAccumulator(scope: PortfolioScope, config: F
   const incompleteCards: typeof empty.incompleteCards = [];
   const valuationChanges = buildPortfolioValuationChanges([], asOf);
   const history = createPortfolioHistoryAccumulator(asOf, startMonth);
-  const reviews = buildPortfolioPositionReviews([]);
+  let reviews = buildPortfolioPositionReviews([]);
   const players = new Set<string>();
   const rates = new Map<string, NonNullable<PortfolioSnapshot["accounting"]>["rates"][number]>();
   const missing = new Set<string>();
@@ -81,12 +81,7 @@ export function createPortfolioBatchAccumulator(scope: PortfolioScope, config: F
           for (const key of ["currentValue", "baselineValue", "currentValuedCardCount", "baselineValuedCardCount"] as const)
             current[key] = money(current[key] + row[key]);
       }
-    const batchReviews = buildPortfolioPositionReviews(reporting.cards, reporting.cardFacts);
-    reviews.highCostPositions.push(...batchReviews.highCostPositions);
-    reviews.soldReviews.push(...batchReviews.soldReviews);
-    // Keep only candidates that can appear in the final rankings.
-    reviews.highCostPositions = [...new Set(reviews.highCostPositions.map(item => item.currency))].sort().flatMap(currency => reviews.highCostPositions.filter(item => item.currency === currency).sort((a, b) => b.remainingCost - a.remainingCost).slice(0, 10));
-    reviews.soldReviews = [...new Set(reviews.soldReviews.map(item => item.currency))].sort().flatMap(currency => reviews.soldReviews.filter(item => item.currency === currency).sort((a, b) => Number(a.needsSaleRecord) - Number(b.needsSaleRecord) || (b.soldAt ?? "").localeCompare(a.soldAt ?? "") || b.netSaleAmount - a.netSaleAmount).slice(0, 20));
+    reviews = buildPortfolioPositionReviews(reporting.cards, reporting.cardFacts, reviews);
   }
   function finish() {
     snapshot.playerCount = players.size;
@@ -99,19 +94,15 @@ export function createPortfolioBatchAccumulator(scope: PortfolioScope, config: F
     snapshot.quality.grades = snapshot.allocation.byGrade;
     finalizeAllocation(snapshot.quality.autoTypes, snapshot.quality.autographCount);
     finalizeAllocation(snapshot.quality.patchTypes, snapshot.quality.patchCount);
-    snapshot.concentration = { player: concentrationDimension(snapshot.allocation.byPlayer), sport: concentrationDimension(snapshot.allocation.bySport), team: concentrationDimension(snapshot.allocation.byTeam), brand: concentrationDimension(snapshot.allocation.byBrand), productLine: concentrationDimension(snapshot.allocation.byProductLine) };
-    const groupOrder = (a: PortfolioBreakdown, b: PortfolioBreakdown) => b.count - a.count || (b.values.CNY ?? 0) - (a.values.CNY ?? 0) || (b.values.USD ?? 0) - (a.values.USD ?? 0) || a.name.localeCompare(b.name);
-    snapshot.sports.sort(groupOrder);
-    snapshot.sports = snapshot.sports.slice(0, 10);
-    snapshot.players.sort(groupOrder);
-    snapshot.players = snapshot.players.slice(0, 12);
+    snapshot.concentration = portfolioConcentration(snapshot.allocation);
+    snapshot.sports = snapshot.sports.sort(comparePortfolioGroups).slice(0, 10);
+    snapshot.players = snapshot.players.sort(comparePortfolioGroups).slice(0, 12);
     snapshot.statuses.sort((a, b) => compareCollectionStatuses(a.name, b.name));
-    const attentionOrder = ["missing_valuation", "stale_valuation", "missing_transaction", "missing_image", "incomplete_data"];
+    const attentionOrder = portfolioQualityMetrics.map(metric => metric.type);
     snapshot.attentionItems.sort((a, b) => attentionOrder.indexOf(a.type) - attentionOrder.indexOf(b.type));
     snapshot.accounting!.missing = [...missing];
     snapshot.accounting!.rates = [...rates.values()];
-    const severity = { high: 0, medium: 1, low: 2 };
-    qualityCards.sort((a, b) => severity[a.severity] - severity[b.severity] || b.issues.length - a.issues.length || a.playerName.localeCompare(b.playerName));
+    qualityCards.sort(compareQualityCards);
     for (const change of valuationChanges) {
       change.currencies.sort((a, b) => a.currency.localeCompare(b.currency));
       for (const row of change.currencies) {

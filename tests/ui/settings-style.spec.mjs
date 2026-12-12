@@ -150,7 +150,7 @@ test("expanded settings fit all themes, both languages and desktop window sizes"
       await expectContained(page);
     }
     await provider.selectOption("custom:style-provider");
-    await page.getByRole("button", { name: /^(读取模型|Load Models)$/ }).click();
+    await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole("button", { name: /^(读取模型|Load Models)$/ }).click();
     const model = page.getByRole("combobox", { name: /^(选择模型|Select Model)$/ });
     await expect(model).toHaveValue(longModel);
     await model.selectOption("compact-vision");

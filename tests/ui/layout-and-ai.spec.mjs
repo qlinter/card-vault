@@ -24,9 +24,9 @@ test("OpenAI defaults can read models, test vision settings and save without cha
   await expect(page.getByLabel("Endpoint", { exact: true })).toHaveValue("https://api.openai.com/v1/chat/completions");
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("gpt-5.4-mini");
   await page.getByLabel("API Key", { exact: true }).fill("official-mock-key");
-  await page.getByRole("button", { name: "读取模型", exact: true }).click();
+  await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole("button", { name: "读取模型", exact: true }).click();
   await page.getByRole("combobox", { name: "选择模型", exact: true }).selectOption("gpt-5.4");
-  await page.getByRole("button", { name: "测试连接", exact: true }).click();
+  await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole("button", { name: "测试连接", exact: true }).click();
   await expect(page.getByText("OpenAI 连接测试通过。", { exact: true })).toBeVisible();
   expect(tested.openai.model).toBe("gpt-5.4");
   await page.getByRole("button", { name: "保存设置", exact: true }).and(page.locator('[data-save-section="recognition"]')).click();
@@ -102,7 +102,7 @@ test("DeepSeek settings select, test and save the official defaults without clea
   await expect(page.getByLabel("Endpoint", { exact: true })).toHaveValue("https://api.deepseek.com/chat/completions");
   await expect(page.getByLabel("Model", { exact: true })).toHaveValue("deepseek-flash");
   await page.getByLabel("API Key", { exact: true }).fill("mock-key");
-  await page.getByRole("button", { name: "测试连接", exact: true }).click();
+  await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole("button", { name: "测试连接", exact: true }).click();
   await expect(page.getByText("DeepSeek 连接测试通过。", { exact: true })).toBeVisible();
   expect(tested.deepseek.model).toBe("deepseek-flash");
   await page.getByRole("button", { name: "保存设置", exact: true }).and(page.locator('[data-save-section="recognition"]')).click();

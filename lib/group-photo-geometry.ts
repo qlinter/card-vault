@@ -1,5 +1,47 @@
 export type Box = { x: number; y: number; w: number; h: number };
-export type Framing = { holder: Box; face: Box; foot: number; standLeft: number; standRight: number; hooks: boolean };
+type Bridge = {left:number;right:number; legWidth:number};
+export type Framing = { holder: Box; face: Box; foot: number; standLeft: number; standRight: number; hooks: boolean; bridgeTop?: number; silver?: Bridge };
+
+// Look for the bright, outward-sloping legs of a single silver bridge on a
+// dark surface. Stop at the first fall in brightness before its reflection.
+function silverBridge(pixels: Uint8ClampedArray, w: number, h: number, holder: Box) {
+  const bottom=holder.y+holder.h, center=Math.round(holder.x+holder.w/2);
+  const half=Math.floor(holder.w/2);
+  function light(x:number,y:number) {
+    const i=4*(y*w+x);
+    return (pixels[i]+pixels[i+1]*2+pixels[i+2])/4;
+  }
+  function leg(y:number,sign:number) {
+    let first=0, last=0, peak=0;
+    for (let dx=Math.floor(half*.4);dx<half;dx++) {
+      const v=light(center+dx*sign,y);
+      if (v<82) continue;
+      if (!first) first=dx;
+      last=dx;
+      peak=Math.max(peak,v);
+    }
+    if (peak<105 || last-first<2 || last-first>half*.24) return;
+    return {outer:center+last*sign, width:last-first+1, peak};
+  }
+  let start:Bridge|undefined, last:Bridge|undefined;
+  let top=0, foot=0, peak=0;
+  for (let y=bottom;y<Math.min(h-1,bottom+h*.135);y++) {
+    const a=leg(y,-1), b=leg(y,1);
+    if (!a || !b || light(center,y)>68 || Math.min(a.peak,b.peak)<peak*.68) {
+      if (start || y>bottom+1) break;
+      continue;
+    }
+    last={left:a.outer,right:b.outer,legWidth:(a.width+b.width)/2};
+    if (!start) {start=last;top=y;}
+    foot=y+1;
+    peak=Math.max(peak,Math.min(a.peak,b.peak));
+  }
+  if (start && last && foot-top>=5 && start.left-last.left>=2 && last.right-start.right>=2) {
+    return {foot, left:last.left, right:last.right+1, silver:{
+      left:start.left, right:start.right+1, legWidth:(start.legWidth+last.legWidth)/2
+    }};
+  }
+}
 
 // All distances below use the same isotropic survey pixels, including rotated cards.
 // The physical reference is the paper insert (2.5 × 3.5 inches), inside either holder.
@@ -29,8 +71,13 @@ export function measureCard(pixels: Uint8ClampedArray, w: number, h: number, gra
   if (studio) {
     // Trace the outside of both vertical rims through the central part of the photo.
     // The slanted window light and horizontal tabletop have little vertical continuity.
-    const t = Math.round(.38 * h), b = Math.round(.62 * h);
-    const rim = (x: number) => (vertical[b * stride + x] - vertical[t * stride + x]) / (b - t);
+    const t = Math.round(.38 * h), mid = Math.round(.5 * h), b = Math.round(.62 * h);
+    // A diagonal Color Match stripe may cross just one half of the band.
+    // A holder rim must continue above and below the centre.
+    const rim = (x: number) => Math.min(
+      (vertical[mid * stride + x] - vertical[t * stride + x]) / Math.max(1, mid - t),
+      (vertical[b * stride + x] - vertical[mid * stride + x]) / Math.max(1, b - mid)
+    );
     const middle = Math.floor(w / 2);
     let left = 1, right = w - 2;
     while (left < middle && rim(left) < 11) left++;
@@ -75,19 +122,86 @@ export function measureCard(pixels: Uint8ClampedArray, w: number, h: number, gra
     }
   }
   const bottom = holder.y + holder.h, middle = holder.x + holder.w / 2;
-  let foot = bottom, standLeft = middle - holder.w * .28, standRight = middle + holder.w * .28;
-  if (studio) {
-    for (let y = Math.min(h - 3, Math.round(bottom + h * .135)); y > bottom + 2; y--) {
-      const edges = [];
-      for (let x = Math.ceil(holder.x + holder.w * .08); x < holder.x + holder.w * .92; x++) {
-        if ((vertical[(y + 2) * stride + x] - vertical[(y - 1) * stride + x]) / 3 > 10) edges.push(x);
-      }
-      if (edges.length >= 4 && edges[0] < middle - holder.w * .12 && edges.at(-1)! > middle + holder.w * .12) {
-        foot = y + 2; standLeft = edges[0] - 1; standRight = edges.at(-1)! + 1; break;
-      }
+  const row = (y:number, l:number, r:number) => {
+    if (y<1 || y>=h-1) return 0;
+    const a=Math.max(1,Math.round(l)), b=Math.min(w-1,Math.round(r));
+    return b>a ? (horizontal[y*stride+b]-horizontal[y*stride+a])/(b-a) : 0;
+  };
+
+  // A horizontal ticket can have its label above the print, rather than along
+  // the side of a rotated standard slab. Require four independent inner edges.
+  if (studio && graded && holder.w>holder.h && holder.h>=60) {
+    function peak(start:number,end:number,score:(i:number)=>number) {
+      let best=Math.ceil(start);
+      for (let i=best+1;i<=end;i++) if (score(i)>score(best)) best=i;
+      return best;
+    }
+    const {x,y,w:width,h:height}=holder;
+    const across=(i:number)=>row(i,x+.12*width,x+.88*width);
+    const header=peak(y+.17*height,y+.27*height,across);
+    const top=peak(y+.28*height,y+.39*height,across);
+    const base=peak(y+.84*height,y+.955*height,across);
+    const side=(i:number)=>(vertical[base*stride+i]-vertical[top*stride+i])/(base-top);
+    const l=peak(x+.035*width,x+.12*width,side), r=peak(x+.88*width,x+.965*width,side);
+    if (Math.min(across(header),across(top),across(base),side(l),side(r))>=22 &&
+        (r-l)/(base-top)>1.75 && top-header>height*.04) {
+      face={x:l,y:top,w:r-l,h:base-top};
     }
   }
-  return { holder, face, foot, standLeft, standRight, hooks: studio && holder.w > holder.h && holder.y > h * .08 };
+
+  let foot = bottom, standLeft = middle - holder.w * .28, standRight = middle + holder.w * .28;
+  let bridgeTop: number | undefined;
+  let hooks=false;
+  if (studio) {
+    const half=holder.w/2;
+    // Old horizontal holders sometimes have a real loop above the top edge.
+    // Width alone would cut a piece of background out of every flat lay.
+    if (holder.w>holder.h && holder.y>h*.08) {
+      let curved=0;
+      for (let y=holder.y-3;y>=holder.y-holder.h*.115;y--) {
+        if (row(y,middle-half*.1,middle+half*.1)>12) curved++;
+      }
+      hooks=curved>=3;
+    }
+    const bridge=silverBridge(pixels,w,h,holder);
+    if (bridge) return {holder,face,hooks,foot:bridge.foot,standLeft:bridge.left,standRight:bridge.right,silver:bridge.silver};
+    // Follow both support legs from the rim. Stop at the first quiet gap.
+    // Table edges are continuous horizontally, reflections extend vertically.
+    let gap=0;
+    for (let y=bottom+2;y<=Math.min(h-3,bottom+h*.135);y++) {
+      let l=w, r=0, leftCount=0, rightCount=0;
+      for (let x=Math.ceil(middle-half*.94);x<=middle+half*.94;x++) {
+        if (Math.abs(x-middle)<half*.30) continue;
+        const strength=(vertical[(y+2)*stride+x]-vertical[(y-1)*stride+x])/3;
+        if (strength<11 || row(y,x,x+1)<15) continue;
+        l=Math.min(l,x); r=Math.max(r,x);
+        if (x<middle) leftCount++; else rightCount++;
+      }
+      if (leftCount>=3 && rightCount>=3) {
+        foot=y+1;
+        standLeft=l-1;
+        standRight=r+1;
+        gap=0;
+      } else if (++gap>=4 && (foot>bottom || gap>=7)) break;
+    }
+    if (foot>bottom) {
+      // Estimate the ridge of the continuous V at the centre. The old cutout
+      // removed the connecting edge and left two apparently separate feet.
+      const depth=foot-bottom;
+      let best=0;
+      for (let level=2;level<=depth*.74;level++) {
+        let score=0;
+        for (let i=1;i<=16;i++) {
+          const u=i/19, y=Math.round(bottom+level+u*(depth-level-1));
+          const a=middle+(standLeft-middle)*u, b=middle+(standRight-middle)*u;
+          score+=Math.min(row(y,a-1,a+2),row(y,b-1,b+2));
+        }
+        if (score>best) {best=score;bridgeTop=Math.min(foot-1,bottom+level+2);}
+      }
+      if (best<16*10) bridgeTop=undefined;
+    }
+  }
+  return { holder, face, foot, standLeft, standRight, hooks, bridgeTop };
 }
 
 export const groupPhotoLimit = 36;

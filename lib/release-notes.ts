@@ -1,15 +1,17 @@
 export const currentReleaseNotes = {
-  date: "2026-12-12",
+  date: "2026-12-13",
   highlights: {
     zh: [
-      "检查数据健康后，点击历史展馆图的文件名即可查看大图，支持缩放和左右切换。",
-      "导出合影时，四种构图的单卡较准按钮统一为「保存较准」。",
-      "分享集编辑减少重复读取，预览和导出共用章节分组与卡牌展示规则。"
+      "收藏页整合筛选和估值，旋转后的卡图保留完整边缘。四套主题同步更新导航、统计和设置。",
+      "在「制图与合影」统一选择经典展馆、私藏档案、纯色画册或 Color Match。经典展馆使用香槟金边一体卡架。",
+      "展馆图按首图保留实物包装，自动核对卡面和评级信息。可勾选卡牌补图、逐张核对预览和导出 JPG。",
+      "可选择 OpenAI 或 MiniMax，独立设置自动生成。生成任务支持暂停、继续和中断检查。"
     ],
     en: [
-      "Open historical studio images directly from Data Health. Zoom in or switch between images without leaving the results.",
-      "All four group photo layouts now use Save calibration in the card editor.",
-      "Share editing reads fewer duplicate records. Previews and exports use the same section grouping and card display rules."
+      "Collection filters and valuations share a compact layout. Rotated cards keep their edges. Navigation, statistics and settings have been refreshed in all four themes.",
+      "Choose Classic, Archive, Album or Color Match for new images. Classic uses a one-piece easel with champagne-gold trim.",
+      "Studio images follow the packaging in the front photo. Choose which missing images to generate, review previews in sequence and export accepted images as JPG.",
+      "Choose OpenAI or MiniMax, turn automatic generation on or off, and pause or resume the queue. Interrupted requests are flagged for review."
     ]
   }
 };

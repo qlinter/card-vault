@@ -1,7 +1,7 @@
 const { validateAiProxy } = require("../lib/ai-proxy-core");
 const fs = require("node:fs");
 const { writeJsonAtomic } = require("../lib/atomic-json");
-const { builtInAiProviders, normalizeSettings, publicAiSettings, mergeAiSettings } = require("../lib/ai-settings-core");
+const { mapBuiltIns, builtInEnv, normalizeSettings, publicAiSettings, mergeAiSettings } = require("../lib/ai-settings-core");
 
 function publicSettings(settings, keyRecoveryRequired = false) {
   return { ...publicAiSettings(settings), keyRecoveryRequired };
@@ -52,18 +52,18 @@ function createAiConfigManager(configPath, cryptoAdapter = {}) {
     return normalizeSettings({
       provider: raw.provider,
       proxy: { ...raw.proxy, password: raw.proxy?.passwordEncrypted ? decryptKey(raw.proxy.passwordEncrypted) : "" },
-      studio: { ...raw.studio, apiKey: decryptKey(raw.studio?.apiKeyEncrypted) },
+      studio: { ...raw.studio, apiKey: decryptKey(raw.studio?.apiKeyEncrypted), minimaxApiKey: decryptKey(raw.studio?.minimaxApiKeyEncrypted) },
       activeCustomId: raw.activeCustomId,
       azure: {
         endpoint: azureRaw.endpoint,
         apiKey: azureRaw.apiKeyEncrypted ? decryptKey(azureRaw.apiKeyEncrypted) : "",
         deployment: azureRaw.deployment
       },
-      ...Object.fromEntries(Object.keys(builtInAiProviders).map(provider => [provider, {
+      ...mapBuiltIns(provider => ({
         endpoint: raw[provider]?.endpoint,
         apiKey: decryptKey(raw[provider]?.apiKeyEncrypted),
         model: raw[provider]?.model
-      }])),
+      })),
       customProviders: customRawItems.map((item) => ({
         ...item,
         apiKey: item.apiKeyEncrypted ? decryptKey(item.apiKeyEncrypted) : ""
@@ -80,19 +80,22 @@ function createAiConfigManager(configPath, cryptoAdapter = {}) {
     const legacy = current.customProviders.find(item => !customRaw.has(item.id) && item.id.startsWith("legacy-azure"));
     if (legacy && raw.azure) customRaw.set(legacy.id, raw.azure);
     const customDrafts = new Map((Array.isArray(draft.customProviders) ? draft.customProviders : []).map(item => [item.id, item]));
+    const { apiKey, minimaxApiKey, ...studio } = settings.studio;
+    const { password, ...proxy } = settings.proxy;
     const stored = {
       version: 5,
       ...(raw.azure?.apiKeyEncrypted && !legacy ? { azure: raw.azure } : {}),
-      studio: { model: settings.studio.model, keySource: settings.studio.keySource,
-        apiKeyEncrypted: credential(settings.studio.apiKey, raw.studio?.apiKeyEncrypted, draft.studio?.apiKey) },
+      studio: { ...studio,
+        minimaxApiKeyEncrypted: credential(minimaxApiKey, raw.studio?.minimaxApiKeyEncrypted, draft.studio?.minimaxApiKey),
+        apiKeyEncrypted: credential(apiKey, raw.studio?.apiKeyEncrypted, draft.studio?.apiKey) },
       provider: settings.provider,
-      proxy: (({ password, ...fields }) => ({ ...fields, passwordEncrypted: credential(password, raw.proxy?.passwordEncrypted, draft.proxy?.password) }))(settings.proxy),
+      proxy: { ...proxy, passwordEncrypted: credential(password, raw.proxy?.passwordEncrypted, draft.proxy?.password) },
       activeCustomId: settings.activeCustomId,
-      ...Object.fromEntries(Object.keys(builtInAiProviders).map(provider => [provider, {
+      ...mapBuiltIns(provider => ({
         endpoint: settings[provider].endpoint,
         apiKeyEncrypted: credential(settings[provider].apiKey, raw[provider]?.apiKeyEncrypted, draft[provider]?.apiKey),
         model: settings[provider].model
-      }])),
+      })),
       customProviders: settings.customProviders.map(({ apiKey, ...item }) => ({
         ...item,
         apiKeyEncrypted: credential(apiKey, customRaw.get(item.id)?.apiKeyEncrypted, customDrafts.get(item.id)?.apiKey)
@@ -113,19 +116,16 @@ function createAiConfigManager(configPath, cryptoAdapter = {}) {
   function getRuntimeEnv() {
     const settings = load();
     const activeCustom = settings.customProviders.find((item) => item.id === settings.activeCustomId) || settings.customProviders[0];
+    const providerEnv = {};
+    for (const [id, names] of Object.entries(builtInEnv)) {
+      for (const [field, name] of Object.entries(names)) providerEnv[name] = settings[id][field];
+    }
     return {
       CARD_VAULT_AI_PROVIDER: settings.provider,
       CARD_VAULT_AI_PROXY_JSON: JSON.stringify(settings.proxy),
       CARD_VAULT_STUDIO_API_KEY: settings.studio.apiKey,
-      OPENAI_API_ENDPOINT: settings.openai.endpoint,
-      OPENAI_API_KEY: settings.openai.apiKey,
-      OPENAI_MODEL: settings.openai.model,
-      MINIMAX_API_ENDPOINT: settings.minimax.endpoint,
-      MINIMAX_API_KEY: settings.minimax.apiKey,
-      MINIMAX_MODEL: settings.minimax.model,
-      DEEPSEEK_API_ENDPOINT: settings.deepseek.endpoint,
-      DEEPSEEK_API_KEY: settings.deepseek.apiKey,
-      DEEPSEEK_MODEL: settings.deepseek.model,
+      CARD_VAULT_STUDIO_MINIMAX_KEY: settings.studio.minimaxApiKey,
+      ...providerEnv,
       CARD_VAULT_CUSTOM_AI_ACTIVE_ID: settings.activeCustomId,
       CARD_VAULT_CUSTOM_AI_PROFILES_JSON: JSON.stringify(settings.customProviders),
       CARD_VAULT_CUSTOM_AI_NAME: activeCustom?.name || "",

@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { after } from "next/server";
+import { hasStudioWork, runStudioQueue } from "@/lib/studio-worker";
 import { cookies } from "next/headers";
 import "./globals.css";
 import "./themes.css";
@@ -28,6 +30,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const locale = normalizeUiLocale(cookieStore.get(UI_LOCALE_COOKIE)?.value);
   const theme = normalizeAppTheme(cookieStore.get(APP_THEME_COOKIE)?.value);
   const account = await accountStatus();
+  if (account.authenticated && hasStudioWork()) after(runStudioQueue);
   return (
     <html lang={locale} data-app-theme={theme} style={appThemeStyle(theme)} data-ui-locale={locale} data-ui-ready={locale === "en" ? "false" : "true"}>
       <body>

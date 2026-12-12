@@ -33,7 +33,7 @@
 
 收藏和统计的筛选字段由 `portfolio-analysis-scope.ts` 定义，首页单独处理排序。展墙和浏览接口使用 `showcase.ts` 的搜索范围与排序，展签字段由 `showcase-presentation.ts` 定义。浏览收藏回顾时按数据库解码后的日期判断期间，翻页游标按实际扫描批次推进。
 
-录入工具由同一标题组件渲染模板和批量录入的文字、计数及展开箭头。单卡展馆图的上传与重新生成共用预览、采用和放弃流程，成品与缩略图按文件版本刷新。
+录入工具由同一标题组件渲染模板和批量录入的文字、计数及展开箭头。单卡编辑页和任务窗口复用展馆图对照与放大组件。采用或放弃时校验首图、成品和预览版本。批量选卡只在打开窗口时加载卡牌信息，提交时校验待生成列表及摄影设置，再按列表顺序加入所选任务。
 
 录入字段的控件判断、展开、焦点和错误关联统一放在 `card-form-display.ts`；清理校验提示只移除自身的关联，不覆盖字段原有的辅助说明。草稿保存与切换继续由录入页面编排，删除失败须保留列表并允许重试。
 
@@ -78,6 +78,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 - 管理界面使用 Arial、Microsoft YaHei 和系统无衬线回退。键位与代码用等宽字体；财务数值使用等宽数字。统计摘要为 20–28px，回顾重点数量为 36px。
 - 常规输入和按钮以 40px 为基准，紧凑控件为 36px，图标工具为 32px。触屏规则保留至少 44px 的目标区域。控件圆角为 8px，面板为 12px。文件输入在 40px 外框内垂直居中。
 - 主操作、次要操作、取消和危险操作使用现有公共按钮角色。多行文字允许控件自然增高。正文、链接、财务状态和按钮文字的对比度目标为 4.5:1。
+- 顶栏、登录和锁屏共用卡牌标志。导航及设置分区图标由 `components/workspace-icon.tsx` 提供，随主题换色，保留可见标签。收藏缩略图完整显示卡边，列表视图限制图片高度。窄窗下优先换行，检查英文长标签以及筛选展开时的宽度。
 - 收藏单卡以同高的图片和资料面板排版。资料使用标签与值对齐的行，窄窗改为单栏。展馆作品标题使用 Georgia、Times New Roman 和 SimSun；展馆控件沿用管理界面的字号。分享集的成品主题和回顾长图分别由各自的渲染器控制。
 
 <a id="themes"></a>
@@ -99,7 +100,9 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 | `npm run test:coverage` | 模块测试与覆盖率门槛 |
 | `npm run build` | 生成 Prisma 客户端、前置检查与生产构建 |
 | `npm run test:security` / `test:card` / `test:share` / `test:showcase` / `test:management` / `test:scout` / `test:export` | 隔离数据与模拟服务下的业务、安全及导出验证 |
+| `npm run test:studio` | 用隔离数据库和模拟服务验证选卡补图、队列恢复、校验时额度不足、异常预览、有限重试和图片版本冲突，不调用在线模型 |
 | `npm run test:ui` | 中英文、主题、窗口尺寸与严格截图比较 |
+| `npx playwright test tests/ui/group-photo.spec.mjs tests/ui/group-photo-ai.spec.mjs` | 复查四种合影构图、四款摄影样式混排、手动较准和模拟展台精修 |
 | `npm run test:desktop` / `test:desktop:ai` / `test:desktop:collection` / `test:desktop:account` / `test:proxy:pac` | 桌面启动、AI 删除、回顾／展馆、登录／锁屏／IPC 和真实 PAC 规则 |
 | `npm run test:desktop:launcher` / `test:desktop:runtime` | 隔离启动器及 Electron 沙箱、预加载和页面返回；会重建本地构建 |
 | `npm run check:release` | 完整源码门槛；不生成分发文件 |
@@ -113,21 +116,13 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 
 测试不得依赖个人收藏或真实 API Key。合成数据的规模、机器条件和测量方式须随结果记录，不能把函数速度当作整页速度，也不能将一次采样当作通用性能保证。既有观测保存在[历史基准](./history/development.md#data-benchmarks)。
 
-## 分发与后续范围
-
-源码定版、用户确认、打包验证和 GitHub 发布是独立步骤。获得用户确认后，按[Windows 分发流程](development.md#windows-distribution)生成并验证安装包、便携包，再执行获准的 Git/GitHub 更新。检查通过本身不提供打包或发布授权。
-
-功能范围以用户本轮确认和当前版本说明为准。历史路线图中的候选项只是当时建议；下一步依用户实际反馈确定，不维护多份“已完成能力”清单。
-
 <a id="documentation"></a>
 ## 文档维护
 
-1. **当前规则只维护一份。** 按[文档索引](./README.md)确定归属；其他页面链接到对应章节，不复制整段规则、限制或兼容说明。界面字号／主题归设计规范，财务口径归财务模型，数据库与恢复边界归数据管理。
-2. **README 保持简短且中英文对齐。** 只提供产品概览、版本入口和启动方式；完整双语历史只在 `history/README.md` 维护。功能指南不逐篇写产品版本号。
-3. **每个版本只维护一份版本说明。** 使用 `release-vX.Y.Z.md` 汇总变化、审查发现、验证及交付事实；不再并列创建 review、assessment、git-update 或滚动进度文档。详细日志保留在本机日志目录，文档写必要结论与证据位置。
-4. **历史归档只记录事实。** `history/releases.md` 保留逐版发布记录，`history/development.md` 保留旧开发过程；不回填当前测试数字，不把曾尝试的方案写成现有功能。缺失资料明确标注，不推测。
-5. **发版后再归档。** 新版本开始时将已发布版本说明移入发布归档，保留独立版本锚点，在唯一双语历史表追加一行，并更新两份 README 和文档入口。源码未发布时不能把它写成已发布版本。
-6. **用检查约束新增文档。** 运行 `npm run check:docs` 和 `check:metadata`，校验所有递归文档、引用锚点、当前入口、历史版本覆盖及链接。新增文件必须有明确职责并进入索引，不能通过再加一份摘要来解决查找问题。
+- 每条现行规则只在[对应指南](./README.md)维护一次。两份 README 保留产品介绍、当前版本、下载与本地启动方式，功能说明直接链接到指南。
+- 每版用一份 `release-vX.Y.Z.md` 说明变化、兼容性和验证范围。发布文件、签名和哈希以该提交的构建清单和 GitHub 发布页为准，测试日志留在本机或 Actions。
+- 开始下一版时，将已发布版本说明并入[发布归档](./history/releases.md)，保留版本锚点，在[双语历史](./history/README.md)追加一行。历史数据保持原样。
+- 同步更新中英文入口、应用内版本信息和文档索引。运行 `npm run check:docs` 和 `npm run check:metadata` 核对链接、锚点、历史覆盖和版本号。
 
 <a id="windows-distribution"></a>
 ## Windows 分发与签名
@@ -203,7 +198,7 @@ npm.cmd run release:win
 <a id="windows-发布流程"></a>
 ### 发布流程
 
-正式发布顺序为：先推送最终提交，确认该提交在 GitHub Quality 检查通过；发布脚本通过 GitHub CLI 核对 master 上同一提交的 Quality 结果和干净工作区；检查通过后生成并验证两个产物，核对校验值，最后创建版本标签并发布。补丁改变源码或锁文件时，重复上述流程。
+在取得发布授权后，将最终提交推送到 master。等待该提交的 GitHub Quality 工作流中 `release-check` 通过，再从干净工作区打包。脚本通过 GitHub CLI 按提交号核对检查结果。修改源码或锁文件需要重新检查。版本标签、构建清单和发布页必须指向同一提交。
 
 `npm run release:win` 会依次：
 
@@ -218,7 +213,7 @@ npm.cmd run release:win
 
 已完成源码验收、仅需重新生成分发文件时，可显式执行 `npm run release:win:package`。该模式校对已安装依赖与锁文件，生成 Prisma 客户端和新的生产构建，跳过完整源码检查及包内运行测试，保留结构、版本、签名状态、大小和 SHA-256 校验。`node scripts/release-win.js --package-only --plan` 只显示执行计划，不构建或修改分发文件。默认完整流程不受影响。
 
-成功发布会写入 `dist/release-<版本>.json`，记录源码提交及是否有未提交改动、实际工作区源码树哈希（含未跟踪源码）、锁文件哈希、构建 ID、Node 与直接依赖版本、签名模式、产物大小和哈希，以及各项检查的通过／跳过状态。仅打包记录不能替代完整发布验收。
+脚本以 `scripts/release-plan.js` 中的文件名规则生成安装包、便携 ZIP 和 `SHA256SUMS.txt`。`dist/release-<版本>.json` 记录提交、源码及锁文件哈希、构建 ID、依赖版本、签名模式、文件大小、哈希和实际执行的检查。发布前重新读取最终文件核对清单。仅打包模式另行记录 GitHub 检查和包内实测结果。
 
 <a id="windows-github-actions"></a>
 ### GitHub Actions

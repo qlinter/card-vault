@@ -1,13 +1,15 @@
+import { aiServiceLimit } from "./ai-service-limit.ts";
 import { fetchAi, redactAiError } from "./ai-fetch.ts";
 import { builtInAiProviders } from "./ai-settings-core.js";
 import type { getStudioAiSettings } from "./ai-settings.ts";
 import sharp from "sharp";
 
 type StudioSettings = ReturnType<typeof getStudioAiSettings>;
-export const studioLighting = "Diffused warm upper-left window light, a pale warm-grey studio wall, an ivory matte plinth and soft rightward cast shadows.";
 
 export function studioVisionSettings(settings: StudioSettings) {
-  return { provider: "openai" as const, endpoint: builtInAiProviders.openai.endpoint, model: builtInAiProviders.openai.model, apiKey: settings.apiKey, proxy: settings.proxy };
+  if (settings.provider === "minimax") return { provider:"minimax" as const, endpoint:settings.imageBase+"/chat/completions",
+    model:"MiniMax-M4",apiKey:settings.apiKey,proxy:settings.proxy };
+  return { provider: "openai" as const, endpoint: settings.imageBase+"/chat/completions", model: builtInAiProviders.openai.model, apiKey: settings.apiKey, proxy: settings.proxy };
 }
 
 export class StudioModerationError extends Error {
@@ -29,7 +31,12 @@ export class StudioModerationError extends Error {
   }
 }
 
-async function studioRequestError(response: Response, apiKey: string) {
+export class StudioServiceError extends Error {
+  readonly reason: "access" | "quota" | "generation" | "review";
+  constructor(message: string, reason: StudioServiceError["reason"]) { super(message); this.reason = reason; }
+}
+
+async function studioRequestError(response: Response, apiKey: string, provider: StudioSettings["provider"]) {
   const payload = await response.json().catch(() => null);
   const error = payload?.error;
   function safeText(value: unknown, limit: number) {
@@ -39,7 +46,8 @@ async function studioRequestError(response: Response, apiKey: string) {
       .replace(/[A-Za-z0-9+/=_-]{80,}/g, "[…]").replace(/\s+/g, " ").trim();
     return text.slice(0, limit);
   }
-  if (error?.code === "moderation_blocked") {
+  if (error?.code === "moderation_blocked" || error?.code === "content_policy_violation") {
+    if (provider === "minimax") return new StudioServiceError("MiniMax 内容审核未通过。","review");
     const header = response.headers.get("x-request-id") || "";
     const id = /^req_[a-zA-Z0-9_-]{1,96}$/.test(header) ? header
       : safeText(error.message, 1000).match(/\breq_[a-zA-Z0-9_-]{1,96}\b/)?.[0];
@@ -51,22 +59,48 @@ async function studioRequestError(response: Response, apiKey: string) {
     safeText(error?.param, 80),
     safeText(response.headers.get("x-request-id"), 100)
   ].filter(Boolean);
-  return new Error(`OpenAI 图片生成失败（HTTP ${response.status}）。${details.join(" · ") || "接口未返回详细原因。"}`);
+  const reason = aiServiceLimit(payload,response.status) ?? (response.status===404 ? "access" : "generation");
+  return new StudioServiceError(builtInAiProviders[provider].name + " 图片生成失败（HTTP " + response.status + "）。" + details.join(" · "),reason);
 }
 
 export async function editStudioImage(settings: StudioSettings, prompt: string, size: string, images: { name: string; png: Buffer }[], signal?: AbortSignal) {
-  const body = new FormData();
-  for (const [key, value] of Object.entries({ model: settings.imageModel, size, quality: "high", output_format: "png", n: "1", prompt })) body.set(key, value);
-  for (const image of images) body.append("image[]", new Blob([new Uint8Array(image.png)], { type: "image/png" }), image.name);
+  const provider = settings.provider;
+  const headers = new Headers({Authorization: "Bearer " + settings.apiKey});
+  let body: FormData | string;
+  if (provider === "minimax") {
+    const references = await Promise.all(images.map(async ({png}) => {
+      const {width,height} = await sharp(png).metadata();
+      const jpeg = await sharp(png).resize(Math.max(128,width,Math.ceil(height/4)), Math.max(128,height,Math.ceil(width/4)),
+        {fit:"contain",background:"#fff"}).jpeg({quality:96,chromaSubsampling:"4:4:4"}).toBuffer();
+      return {image_url:"data:image/jpeg;base64,"+jpeg.toString("base64")};
+    }));
+    headers.set("Content-Type","application/json");
+    body = JSON.stringify({ model:settings.imageModel, images:references, prompt, n:1, response_format:"b64_json",
+      size:size === "1088x1456" ? "1728x2304" : "2304x1536" });
+  } else {
+    const form = new FormData();
+    // Fixed-size models accept the standard portrait size only. Keep the existing landscape canvas for group photos.
+    const fixed = /^(?:gpt-image-1(?:[.-]|$)|chatgpt-image-latest$)/.test(settings.imageModel);
+    const outputSize = fixed && size==="1088x1456" ? "1024x1536" : size;
+    for (const [key,value] of Object.entries({ model:settings.imageModel,size:outputSize,quality:"high",output_format:"png",n:"1",prompt })) form.set(key,value);
+    for (const image of images) form.append("image[]",new Blob([new Uint8Array(image.png)],{type:"image/png"}),image.name);
+    body = form;
+  }
   const timeout = AbortSignal.timeout(360000);
-  const response = await fetchAi("https://api.openai.com/v1/images/edits", {
-    method: "POST", headers: { Authorization: "Bearer " + settings.apiKey }, body, redirect: "error",
+  const response = await fetchAi(settings.imageBase + "/images/edits", {
+    method: "POST", headers, body, redirect: "error",
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout
   }, settings.proxy);
   if (!response.ok) {
-    throw await studioRequestError(response, settings.apiKey);
+    throw await studioRequestError(response, settings.apiKey, provider);
   }
-  const encoded = (await response.json()).data?.[0]?.b64_json;
-  if (typeof encoded !== "string" || !encoded) throw new Error("OpenAI 未返回图片。");
-  return sharp(Buffer.from(encoded, "base64")).png().toBuffer();
+  const payload = await response.json();
+  const limit = aiServiceLimit(payload);
+  if (limit) throw new StudioServiceError(limit==="access" ? "请检查密钥与模型权限。" : "请检查额度或请求频率。",limit);
+  const encoded = payload?.data?.[0]?.b64_json;
+  if (typeof encoded !== "string" || !encoded) throw new Error("服务商未返回图片。");
+  // Studio photos and stages are full scenes. Some providers attach a soft
+  // cutout mask to intact RGB pixels. Flattening it would bake in white patches.
+  return sharp(Buffer.from(encoded, "base64"),{limitInputPixels:32_000_000,failOn:"warning"})
+    .removeAlpha().png().toBuffer();
 }

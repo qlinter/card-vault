@@ -1,4 +1,5 @@
 ﻿import { Prisma } from "@prisma/client";
+import { buildQueryHref } from "./query-params.ts";
 
 export type ShowcaseQuery = {
   q?: string;
@@ -59,30 +60,12 @@ export function compareShowcaseGroupNames(left: string, right: string): number {
   return compared || (left < right ? -1 : left > right ? 1 : 0);
 }
 
-function showcaseQuerySuffix(query: ShowcaseQuery): string {
-  const params = new URLSearchParams();
-
-  if (query.group) {
-    params.set("group", query.group);
-  }
-  if (query.q) {
-    params.set("q", query.q);
-  }
-  if (query.page && query.page > 1) {
-    params.set("page", String(query.page));
-  }
-
-  return params.toString();
-}
-
-export function buildShowcaseHref(query: ShowcaseQuery, basePath = "/showcase"): string {
-  const suffix = showcaseQuerySuffix(query);
-  return suffix ? `${basePath}?${suffix}` : basePath;
+export function buildShowcaseHref({ group, q, page }: ShowcaseQuery, basePath = "/showcase"): string {
+  return buildQueryHref(basePath, { group, q, page: page && page > 1 ? String(page) : undefined });
 }
 
 export function buildShowcaseCardHref(cardId: string, query: ShowcaseQuery, basePath = "/showcase/cards"): string {
-  const suffix = showcaseQuerySuffix(query);
-  return suffix ? `${basePath}/${cardId}?${suffix}` : `${basePath}/${cardId}`;
+  return buildShowcaseHref(query, basePath + "/" + cardId);
 }
 
 /** Mirrors toShowcaseWhere for bounded rank/neighbor queries against raw SQLite timestamps. */

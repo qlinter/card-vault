@@ -97,11 +97,11 @@ test('AI ignores late provider responses and confirms saves and custom deletion 
   await page.route('**/api/ai/models', async route => { started(); await gate; await route.fulfill({json:{models:['local-only-model']}}).catch(()=>{}); });
   await page.goto('/settings', {waitUntil:'networkidle'});
   await page.locator('.ai-settings-panel > button').click();
-  await page.getByRole('button',{name:'Load Models',exact:true}).click();
+  await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole('button',{name:'Load Models',exact:true}).click();
   await requested;
   await page.getByRole('combobox',{name:'Current Service',exact:true}).selectOption('deepseek');
   release();
-  await expect(page.getByRole('button',{name:'Load Models',exact:true})).toBeEnabled();
+  await expect(page.locator(".settings-subsection:has(.ai-common-fields)").getByRole('button',{name:'Load Models',exact:true})).toBeEnabled();
   await expect(page.locator('.ai-settings-panel option', {hasText:'local-only-model'})).toHaveCount(0);
   await page.getByRole('button',{name:'Save Settings',exact:true}).and(page.locator('[data-save-section="recognition"]')).click();
   await expect(page.getByRole('status').filter({ hasText: 'AI settings saved.' })).toBeVisible();

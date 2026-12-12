@@ -7,6 +7,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import net, { type Socket } from "node:net";
 import { once } from "node:events";
+import { listenTestServer } from "../scripts/test-http-flow-utils.js";
 import { fetchAi } from "../lib/ai-fetch.ts";
 import { normalizeAiProxy } from "../lib/ai-proxy-core.js";
 
@@ -21,10 +22,9 @@ function cleanEnvironment(t: TestContext) {
 async function listen(t: TestContext, server: net.Server) {
   const sockets = new Set<Socket>();
   server.on("connection", socket => { sockets.add(socket); socket.on("error", () => {}); socket.on("close", () => sockets.delete(socket)); });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
+  const port = await listenTestServer(server);
   t.after(async () => { for (const socket of sockets) socket.destroy(); await new Promise<void>(resolve => server.close(() => resolve())); });
-  return (server.address() as net.AddressInfo).port;
+  return port;
 }
 
 async function upstream(t: TestContext) {

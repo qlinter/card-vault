@@ -382,7 +382,7 @@ test("single-currency purchases and a cross-currency sale share one reporting va
   await expect(page.locator(".financial-overview")).toContainText("+CNY 390.00");
   await testInfo.attach("unified-finance", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
   await page.goto("/?q=Finance%20Player");
-  await expect(page.locator(".valuation-total-list")).toContainText("CNY 500.00");
+  await expect(page.locator(".valuation-total-item")).toContainText("CNY 500.00");
   await page.goto("/portfolio?q=Finance%20Player");
   await expect(page.locator(".portfolio-page")).toContainText("CNY +390.00");
   await expect(page.locator('[aria-label="financial summary"] article strong')).toHaveText(["CNY 500.00", "CNY 400.00", "CNY +100.00", "CNY +290.00"]);

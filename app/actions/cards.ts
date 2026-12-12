@@ -7,7 +7,8 @@ import { resolvePositionCollectionStatus } from "@/lib/position-accounting";
 import { closedStatusMessage, assertCollectionStatusQuantity } from "@/lib/card-quantity";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
-import { generateStudioImage, studioFile, removeStudioFile } from "@/lib/studio-images";
+import { enqueueStudioImage, runStudioQueue } from "@/lib/studio-worker";
+import { studioFile, removeStudioFile } from "@/lib/studio-images";
 import { redirect } from "next/navigation";
 import type { CardFormValues } from "@/lib/card-form-values";
 import {
@@ -37,11 +38,9 @@ export type CreateCardFormState = {
   expectedVersion?: string;
 };
 
-function scheduleStudioImage(cardId: string) {
-  after(async () => {
-    try { await generateStudioImage(cardId); }
-    catch { console.warn("Studio image pending; generation can be resumed in AI settings."); }
-  });
+async function scheduleStudioImage(cardId: string) {
+  try { if (await enqueueStudioImage(cardId, undefined, false, true)) after(runStudioQueue); }
+  catch { console.warn("Studio image pending; generation can be resumed in AI settings."); }
 }
 
 export async function createCardFormAction(
@@ -69,7 +68,7 @@ export async function createCardFormAction(
       draftVersion: String(formData.get("draftVersion") ?? ""),
       queueItemId
     });
-    scheduleStudioImage(card.id);
+    await scheduleStudioImage(card.id);
     let nextQueueItemId: string | undefined;
     if (usedQueueItemId) {
       try {
@@ -207,7 +206,7 @@ export async function updateCardFormAction(cardId: string, _previousState: Creat
       throw error;
     }
 
-    if (nextStudio !== previousStudio) scheduleStudioImage(cardId);
+    if (nextStudio !== previousStudio) await scheduleStudioImage(cardId);
     if (front && imagesToRemove.some(image => image.id === front.id)) await removeStudioFile(previousStudio);
     await Promise.all(imagesToRemove.map((image) => removeCardImageIfExists(image.path)));
 

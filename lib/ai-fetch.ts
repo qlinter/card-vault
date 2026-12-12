@@ -63,7 +63,7 @@ async function resolveProxy(target: string, settings: AiProxySettings, signal?: 
   return { source: "system", proxies: systemProxyUrls(await desktopSystemProxy(target, signal)) };
 }
 
-function networkFailure(error: unknown) {
+export function networkFailure(error: unknown) {
   const codes: string[] = [], details: string[] = [];
   let current = error;
   for (let depth = 0; current && depth < 6; depth++) {

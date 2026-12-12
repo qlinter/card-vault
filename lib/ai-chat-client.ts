@@ -1,8 +1,8 @@
+import { aiServiceLimit } from "./ai-service-limit.ts";
 import { fetchAi, redactAiError, type AiRouteDiagnostic } from "./ai-fetch.ts";
 import type { ActiveAiSettings } from "./ai-settings.ts";
 import {
   getChatCompletionsHeaders,
-  getChatCompletionsModel,
   getChatCompletionsUrl,
   isReasoningModel
 } from "./ai-settings.ts";
@@ -32,17 +32,19 @@ export type AiChatTextResult = {
 };
 
 export class AiUpstreamError extends Error {
-  constructor(message: string) {
+  readonly status?: number;
+  readonly limit?: "access" | "quota";
+  constructor(message: string, status?: number, limit?: "access" | "quota") {
     super(message);
+    this.status = status;
+    this.limit = limit;
     this.name = "AiUpstreamError";
   }
 }
 
-function isQuotaError(detail: string): boolean {
-  try {
-    const error = JSON.parse(detail)?.error;
-    return error?.code === "insufficient_quota" || error?.type === "insufficient_quota";
-  } catch { return false; }
+function serviceLimit(detail: string, status?: number) {
+  try { return aiServiceLimit(JSON.parse(detail),status); }
+  catch { return aiServiceLimit(null,status); }
 }
 
 export function aiProviderName(provider: string, customName?: string): string {
@@ -84,7 +86,7 @@ async function wait(milliseconds: number, signal: AbortSignal): Promise<void> {
 export async function requestAiChat(settings: ActiveAiSettings, request: AiChatRequest): Promise<unknown> {
   const url = getChatCompletionsUrl(settings);
   const headers = getChatCompletionsHeaders(settings);
-  const model = getChatCompletionsModel(settings);
+  const { model } = settings;
   const controller = new AbortController();
   const signal = request.signal ? AbortSignal.any([controller.signal, request.signal]) : controller.signal;
   const timeout = setTimeout(() => controller.abort(), request.timeoutMs ?? 60000);
@@ -137,7 +139,7 @@ export async function requestAiChat(settings: ActiveAiSettings, request: AiChatR
           compatibilityRetryCount += 1;
           continue;
         }
-        if (transientStatuses.has(response.status) && transientRetryCount < 2 && !isQuotaError(detail)) {
+        if (transientStatuses.has(response.status) && transientRetryCount < 2 && !serviceLimit(detail)) {
           await wait(retryDelay(response, transientRetryCount), signal);
           transientRetryCount += 1;
           continue;
@@ -152,11 +154,16 @@ export async function requestAiChat(settings: ActiveAiSettings, request: AiChatR
 
     if (!response?.ok) {
       throw new AiUpstreamError(
-        `${activeProviderName(settings)} ${request.operation}失败：${response?.status ?? "未知状态"} ${detail.slice(0, 320)}`
+        `${activeProviderName(settings)} ${request.operation}失败：${response?.status ?? "未知状态"} ${detail.slice(0, 320)}`, response?.status, serviceLimit(detail,response?.status)
       );
     }
 
-    try { return await response.json(); }
+    try {
+      const body = await response.json();
+      const limit = aiServiceLimit(body);
+      if (limit) throw new AiUpstreamError(`${activeProviderName(settings)} ${request.operation}失败。`, response.status, limit);
+      return body;
+    }
     catch (error) {
       if (error instanceof SyntaxError) throw new AiUpstreamError(`${activeProviderName(settings)} 返回了无效 JSON。`);
       throw error;

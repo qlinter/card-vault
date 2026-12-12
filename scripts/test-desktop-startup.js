@@ -5,7 +5,7 @@ const path = require("node:path");
 const net = require("node:net");
 const http = require("node:http");
 const { createLocalServerRuntime } = require("../electron/local-server-runtime");
-const { removeTempRoot } = require("./test-http-flow-utils");
+const { removeTempRoot, listenTestServer } = require("./test-http-flow-utils");
 const { authenticateTestServer } = require("./test-account-helpers");
 
 async function main() {
@@ -24,10 +24,6 @@ async function main() {
     sockets.add(socket);
     socket.on("error", () => {});
     socket.on("close", () => sockets.delete(socket));
-  });
-  const listen = server => new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(0, "127.0.0.1", () => resolve(server.address().port));
   });
   const upstream = trackSockets(http.createServer((request, response) => {
     requests.push({ path: request.url, auth: request.headers.authorization, proxyAuth: request.headers["proxy-authorization"] });
@@ -55,7 +51,7 @@ async function main() {
   });
   const occupied = net.createServer();
   try {
-    const upstreamPort = await listen(upstream);
+    const upstreamPort = await listenTestServer(upstream);
     proxy.on("connect", (request, client, head) => {
       if (request.url !== "model.invalid:80") { client.destroy(); return; }
       const target = net.connect(upstreamPort, "127.0.0.1", () => {
@@ -66,7 +62,7 @@ async function main() {
       client.on("close", () => target.destroy());
       target.on("error", () => client.destroy());
     });
-    proxyPort = await listen(proxy);
+    proxyPort = await listenTestServer(proxy);
     await runtime.selectServerTarget();
     const selected = runtime.getServerPort();
     // Simulate another application claiming the port between probe and spawn.

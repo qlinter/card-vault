@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { mediaDirectories } = require("../../lib/storage-paths-core");
 const { readDraftImages } = require("../../lib/card-entry-draft-images");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
@@ -28,7 +29,18 @@ function inspectDataFolder(dataDir, onProgress) {
     return { ok: false, checkedAt: new Date().toISOString(), dataPath: resolvedDataDir, databasePath: dbPath, integrity: "missing", counts, missingFiles, orphanFiles, issues: ["数据库文件 dev.db 不存在。"] };
   }
 
-  const referenced = { uploads: new Set(), queueSources: new Set(), covers: new Set(), backgrounds: new Set() };
+  const referenced = Object.fromEntries(Object.values(mediaDirectories).map(directory => [directory, new Set()]));
+  function track(type, value, label) {
+    const directory = mediaDirectories[type] ?? mediaDirectories.cardImage;
+    const prefix = directory === mediaDirectories.cardImage ? "/media/" : "/" + directory + "/";
+    const file = publicFileName(value, prefix);
+    if (!file) {
+      issues.push(label + "路径格式无效：" + value);
+      return;
+    }
+    referenced[directory].add(file.toLowerCase());
+    if (!fs.existsSync(path.join(resolvedDataDir, directory, file))) missingFiles.push({ type, path: value });
+  }
   let integrity = "error";
   try {
     reportProgress(onProgress, 20, "正在检查 SQLite 数据库完整性...");
@@ -44,66 +56,48 @@ function inspectDataFolder(dataDir, onProgress) {
         counts.cards = Number(db.prepare("SELECT COUNT(*) AS count FROM Card").get().count);
         const images = db.prepare("SELECT path FROM CardImage").all();
         counts.images = images.length;
-        for (const image of images) {
-          const fileName = publicFileName(image.path, "/media/");
-          if (fileName) {
-            referenced.uploads.add(fileName.toLowerCase());
-            if (!fs.existsSync(path.join(resolvedDataDir, "uploads", fileName))) missingFiles.push({ type: "cardImage", path: image.path });
-          } else issues.push(`卡牌图片路径格式无效：${image.path}`);
-        }
+        for (const image of images) track("cardImage", image.path, "卡牌图片");
       }
       if (tableExists(db, "ShareCollection")) {
         const shares = db.prepare("SELECT coverImagePath, backgroundImagePath FROM ShareCollection").all();
         counts.shares = shares.length;
         for (const share of shares) {
-          const cover = publicFileName(share.coverImagePath, "/share-covers/");
-          if (cover) { referenced.covers.add(cover.toLowerCase()); if (!fs.existsSync(path.join(resolvedDataDir, "share-covers", cover))) missingFiles.push({ type: "shareCover", path: share.coverImagePath }); }
-          else if (share.coverImagePath) issues.push(`分享封面路径格式无效：${share.coverImagePath}`);
-          const background = publicFileName(share.backgroundImagePath, "/share-backgrounds/");
-          if (background) { referenced.backgrounds.add(background.toLowerCase()); if (!fs.existsSync(path.join(resolvedDataDir, "share-backgrounds", background))) missingFiles.push({ type: "shareBackground", path: share.backgroundImagePath }); }
-          else if (share.backgroundImagePath) issues.push(`分享背景路径格式无效：${share.backgroundImagePath}`);
+          if (share.coverImagePath) track("shareCover", share.coverImagePath, "分享封面");
+          if (share.backgroundImagePath) track("shareBackground", share.backgroundImagePath, "分享背景");
         }
       }
       if (tableExists(db, "CardEntryQueueItem") && tableExists(db, "CardEntryQueueImage")) {
         counts.queueItems = Number(db.prepare("SELECT COUNT(*) AS count FROM CardEntryQueueItem").get().count);
         const queueImages = db.prepare("SELECT sourcePath, processedPath FROM CardEntryQueueImage").all();
         for (const image of queueImages) {
-          const processed = publicFileName(image.processedPath, "/media/");
-          if (processed) {
-            referenced.uploads.add(processed.toLowerCase());
-            if (!fs.existsSync(path.join(resolvedDataDir, "uploads", processed))) missingFiles.push({ type: "queueImage", path: image.processedPath });
-          } else if (image.processedPath) issues.push(`队列图片路径格式无效：${image.processedPath}`);
+          if (image.processedPath) track("queueImage", image.processedPath, "队列图片");
           const source = typeof image.sourcePath === "string" ? path.basename(image.sourcePath) : null;
           if (source) {
-            referenced.queueSources.add(source.toLowerCase());
-            if (!fs.existsSync(path.join(resolvedDataDir, "entry-queue", source))) missingFiles.push({ type: "queueSource", path: path.join("entry-queue", source) });
+            const directory = mediaDirectories.queueSource;
+            referenced[directory].add(source.toLowerCase());
+            if (!fs.existsSync(path.join(resolvedDataDir, directory, source))) missingFiles.push({ type: "queueSource", path: path.join(directory, source) });
           }
         }
       }
       if (tableExists(db, "CardEntryDraft")) {
         for (const draft of db.prepare("SELECT valuesJson FROM CardEntryDraft WHERE status='draft'").all()) {
           for (const image of readDraftImages(draft.valuesJson)) {
-            const fileName = publicFileName(image.path, "/media/");
-            referenced.uploads.add(fileName.toLowerCase());
-            if (!fs.existsSync(path.join(resolvedDataDir, "uploads", fileName))) missingFiles.push({ type: "draftImage", path: image.path });
+            track("draftImage", image.path, "草稿图片");
           }
         }
       }
     } finally { db.close(); }
   } catch (error) { issues.push(`无法读取数据库：${error instanceof Error ? error.message : "未知错误"}`); }
 
-  const groups = [
-    { type: "cardImage", directory: "uploads", references: referenced.uploads },
-    { type: "queueSource", directory: "entry-queue", references: referenced.queueSources },
-    { type: "shareCover", directory: "share-covers", references: referenced.covers },
-    { type: "shareBackground", directory: "share-backgrounds", references: referenced.backgrounds }
-  ];
-  for (const [index, group] of groups.entries()) {
-    for (const fileName of directoryFiles(path.join(resolvedDataDir, group.directory))) if (!group.references.has(fileName.toLowerCase())) orphanFiles.push({ type: group.type, path: path.join(group.directory, fileName) });
-    reportProgress(onProgress, 70 + ((index + 1) / groups.length) * 25, `正在检查 ${group.directory} 目录...`);
+  const groups = Object.entries(mediaDirectories);
+  for (const [index, [type, directory]] of groups.entries()) {
+    for (const file of directoryFiles(path.join(resolvedDataDir, directory))) {
+      if (!referenced[directory].has(file.toLowerCase())) orphanFiles.push({ type, path: path.join(directory, file) });
+    }
+    reportProgress(onProgress, 70 + ((index + 1) / groups.length) * 25, "正在检查 " + directory + " 目录...");
   }
-  counts.shareCovers = referenced.covers.size;
-  counts.shareBackgrounds = referenced.backgrounds.size;
+  counts.shareCovers = referenced[mediaDirectories.shareCover].size;
+  counts.shareBackgrounds = referenced[mediaDirectories.shareBackground].size;
   if (missingFiles.length > 0) issues.push(`发现 ${missingFiles.length} 个数据库引用的文件缺失。`);
   const result = { ok: integrity === "ok" && issues.length === 0, checkedAt: new Date().toISOString(), dataPath: resolvedDataDir, databasePath: dbPath, integrity, counts, missingFiles, orphanFiles, issues };
   reportProgress(onProgress, 100, result.ok ? "数据健康检查通过。" : "数据健康检查发现问题。");

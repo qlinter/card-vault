@@ -1,83 +1,35 @@
-import { Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import type { PortfolioFilterField } from "./portfolio-analysis-types.ts";
 import { searchTerms } from "./search-terms.ts";
 
-type CardFilterInput = {
-  q?: string;
-  sport?: string;
-  team?: string;
-  year?: string;
-  brand?: string;
-  productLine?: string;
-  subsetName?: string;
-  parallel?: string;
-  cardNumber?: string;
-  isSerialNumbered?: string;
-  isOneOfOne?: string;
-  isRookie?: string;
-  isAutograph?: string;
-  autoType?: string;
-  isPatch?: string;
-  patchType?: string;
-  isGraded?: string;
-  gradingCompany?: string;
-  grade?: string;
-  certNumber?: string;
-  visibility?: string;
-  collectionStatus?: string;
-  sort?: string;
-};
+type CardFilterInput = Partial<Record<PortfolioFilterField | "sort", string>>;
 
-function parseTags(value: string): string[] {
-  return value
-    .split(",")
-    .map((tag) => tag.trim())
-    .filter(Boolean);
-}
+const textFilters = [
+  "sport", "team", "year", "brand", "productLine", "subsetName", "parallel", "cardNumber",
+  "autoType", "patchType", "gradingCompany", "grade", "certNumber", "visibility", "collectionStatus"
+] as const satisfies readonly (keyof Prisma.CardWhereInput)[];
+const flags = ["isRookie", "isSerialNumbered", "isAutograph", "isPatch"] as const;
+const searchFields = [
+  "playerName", "cardTitle", "sport", "team", "year", "brand", "productLine", "subsetName",
+  "parallel", "cardNumber", "serialNumber", "serialRange", "gradingCompany", "grade",
+  "certNumber", "autoType", "patchType"
+] as const satisfies readonly (keyof Prisma.CardWhereInput)[];
 
 export function stringifyTags(tags: string[] | null | undefined): string {
   return (tags ?? []).join(", ");
 }
 
 export function splitTagString(value: string | null): string[] {
-  if (!value) {
-    return [];
-  }
-
-  return parseTags(value);
-}
-
-function addBooleanFilter(parts: Prisma.CardWhereInput[], value: string | undefined, field: "isRookie" | "isSerialNumbered" | "isAutograph" | "isPatch"): void {
-  if (value === "true") {
-    parts.push({ [field]: true });
-  } else if (value === "false") {
-    parts.push({ [field]: false });
-  }
+  return (value ?? "").split(",").map(tag => tag.trim()).filter(Boolean);
 }
 
 export function buildCardFilters(input: CardFilterInput): Prisma.CardWhereInput {
-  const where: Prisma.CardWhereInput = {};
   const andParts: Prisma.CardWhereInput[] = [];
 
   for (const term of searchTerms(input.q)) {
     andParts.push({
       OR: [
-        { playerName: { contains: term } },
-        { cardTitle: { contains: term } },
-        { sport: { contains: term } },
-        { team: { contains: term } },
-        { year: { contains: term } },
-        { brand: { contains: term } },
-        { productLine: { contains: term } },
-        { subsetName: { contains: term } },
-        { parallel: { contains: term } },
-        { cardNumber: { contains: term } },
-        { serialNumber: { contains: term } },
-        { serialRange: { contains: term } },
-        { gradingCompany: { contains: term } },
-        { grade: { contains: term } },
-        { certNumber: { contains: term } },
-        { autoType: { contains: term } },
-        { patchType: { contains: term } },
+        ...searchFields.map(field => ({ [field]: { contains: term } })),
         { transactions: { some: { kind: {in:["purchase","gift_in"]}, source: { contains: term } } } },
         { tags: { contains: term } },
         { publicDescription: { contains: term } },
@@ -86,56 +38,14 @@ export function buildCardFilters(input: CardFilterInput): Prisma.CardWhereInput 
     });
   }
 
-  if (input.sport) {
-    andParts.push({ sport: input.sport });
+  for (const field of textFilters) {
+    const value = input[field];
+    if (value) andParts.push({ [field]: field === "cardNumber" || field === "certNumber" ? { contains: value } : value });
   }
-  if (input.team) {
-    andParts.push({ team: input.team });
+  for (const field of flags) {
+    const value = input[field];
+    if (value === "true" || value === "false") andParts.push({ [field]: value === "true" });
   }
-  if (input.year) {
-    andParts.push({ year: input.year });
-  }
-  if (input.brand) {
-    andParts.push({ brand: input.brand });
-  }
-  if (input.productLine) {
-    andParts.push({ productLine: input.productLine });
-  }
-  if (input.subsetName) {
-    andParts.push({ subsetName: input.subsetName });
-  }
-  if (input.parallel) {
-    andParts.push({ parallel: input.parallel });
-  }
-  if (input.cardNumber) {
-    andParts.push({ cardNumber: { contains: input.cardNumber } });
-  }
-  if (input.autoType) {
-    andParts.push({ autoType: input.autoType });
-  }
-  if (input.patchType) {
-    andParts.push({ patchType: input.patchType });
-  }
-  if (input.gradingCompany) {
-    andParts.push({ gradingCompany: input.gradingCompany });
-  }
-  if (input.grade) {
-    andParts.push({ grade: input.grade });
-  }
-  if (input.certNumber) {
-    andParts.push({ certNumber: { contains: input.certNumber } });
-  }
-  if (input.visibility) {
-    andParts.push({ visibility: input.visibility });
-  }
-  if (input.collectionStatus) {
-    andParts.push({ collectionStatus: input.collectionStatus });
-  }
-
-  addBooleanFilter(andParts, input.isRookie, "isRookie");
-  addBooleanFilter(andParts, input.isSerialNumbered, "isSerialNumbered");
-  addBooleanFilter(andParts, input.isAutograph, "isAutograph");
-  addBooleanFilter(andParts, input.isPatch, "isPatch");
 
   const oneOfOneRanges = ["1", "/1", "1/1"];
   if (input.isOneOfOne === "true") {
@@ -150,11 +60,7 @@ export function buildCardFilters(input: CardFilterInput): Prisma.CardWhereInput 
     andParts.push({ grade: null });
   }
 
-  if (andParts.length > 0) {
-    where.AND = andParts;
-  }
-
-  return where;
+  return andParts.length ? { AND: andParts } : {};
 }
 
 export function buildCardSorting(sort?: string): Prisma.CardOrderByWithRelationInput[] {

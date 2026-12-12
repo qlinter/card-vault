@@ -23,6 +23,7 @@ test("studio health distinguishes current intact, truncated, missing and histori
       db.prepare("INSERT INTO CardImage(id,cardId,path) VALUES(?,?,?)").run(id,id,image.path);
       const name = studioFilename({ id, cardTitle:id, images:[image] });
       if (id === "ready" || id === "review") fs.writeFileSync(path.join(studio, name + ".preview"), bytes);
+      if (id === "ready") fs.writeFileSync(path.join(studio,name+".error"),"mismatch label");
       if (id === "ready" || id === "damaged") fs.writeFileSync(path.join(studio,name), id === "ready" ? bytes : bytes.subarray(0,55));
     }
   } finally { db.close(); }
@@ -30,11 +31,18 @@ test("studio health distinguishes current intact, truncated, missing and histori
   fs.writeFileSync(path.join(studio,"old.png.preview"),bytes);
   fs.writeFileSync(path.join(studio,"old.png.crop.json"),"{}");
   fs.mkdirSync(path.join(studio, "folder.png"));
+  fs.writeFileSync(path.join(root,"studio-queue.json"),JSON.stringify({jobs:[{id:"removed",version:"old.png"}]}));
   const result = await inspectStudioHealth(root);
   assert.equal(result.ready,1);
+  assert.deepEqual(result.failures.map(c=>c.id),["ready"]);
+  assert.deepEqual(result.stale.map(c=>c.id),["removed"]);
   assert.deepEqual(result.missing.map(c => c.id),["missing"]);
-  assert.deepEqual(result.review.map(c => c.id),["review"]);
+  assert.deepEqual(result.review.map(c => c.id),["ready","review"]);
   assert.deepEqual(result.damaged.map(c => c.id),["damaged"]);
   assert.deepEqual(result.historical,["old.png"]);
   assert.deepEqual(fs.readFileSync(path.join(studio,"old.png")),bytes);
+  const review=studioFilename({id:"review",images:[{id:"review",path:"/media/review.png",rotation:0}]});
+  fs.writeFileSync(path.join(studio,review+".preview"),bytes.subarray(0,55));
+  const damagedPreview=await inspectStudioHealth(root);
+  assert.deepEqual(damagedPreview.damaged.map(card=>card.id),["damaged","review"]);
 });

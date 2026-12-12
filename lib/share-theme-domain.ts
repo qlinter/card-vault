@@ -1,54 +1,20 @@
-export type ShareThemeCard = {
-  id: string;
-  playerName: string;
-  cardTitle: string;
-  sport: string;
-  team: string | null;
-  year: string | null;
-  brand: string | null;
-  productLine: string | null;
-  subsetName: string | null;
-  parallel: string | null;
-  cardNumber: string | null;
-  serialNumber: string | null;
-  serialRange: string | null;
-  isRookie: boolean;
-  isAutograph: boolean;
-  autoType: string | null;
-  isPatch: boolean;
-  patchType: string | null;
-  gradingCompany: string | null;
-  grade: string | null;
-  certNumber: string | null;
-  publicDescription: string | null;
-};
+import type { Card } from "@prisma/client";
 
-/** Pick public catalog fields explicitly before rendering or sending a card to the writing service. */
+// Keep database reads and in-memory publication on the same explicit allowlist.
+export const publicShareFields = {
+  id: true, playerName: true, cardTitle: true, sport: true, team: true,
+  year: true, brand: true, productLine: true, subsetName: true, parallel: true,
+  cardNumber: true, serialNumber: true, serialRange: true,
+  gradingCompany: true, grade: true, certNumber: true,
+  isRookie: true, isAutograph: true, autoType: true, isPatch: true, patchType: true,
+  publicDescription: true
+} as const;
+
+export type ShareThemeCard = Pick<Card, keyof typeof publicShareFields>;
+const publicKeys = Object.keys(publicShareFields) as (keyof ShareThemeCard)[];
+
 export function toShareThemeCard(card: ShareThemeCard): ShareThemeCard {
-  return {
-    id: card.id,
-    playerName: card.playerName,
-    cardTitle: card.cardTitle,
-    sport: card.sport,
-    team: card.team,
-    year: card.year,
-    brand: card.brand,
-    productLine: card.productLine,
-    subsetName: card.subsetName,
-    parallel: card.parallel,
-    cardNumber: card.cardNumber,
-    serialNumber: card.serialNumber,
-    serialRange: card.serialRange,
-    gradingCompany: card.gradingCompany,
-    grade: card.grade,
-    certNumber: card.certNumber,
-    isRookie: card.isRookie,
-    isAutograph: card.isAutograph,
-    autoType: card.autoType,
-    isPatch: card.isPatch,
-    patchType: card.patchType,
-    publicDescription: card.publicDescription
-  };
+  return Object.fromEntries(publicKeys.map(key => [key, card[key]])) as ShareThemeCard;
 }
 
 export const shareThemeFields = ["title", "subtitle", "description", "themeNarrative", "themeHighlights", "groupNotes"] as const;

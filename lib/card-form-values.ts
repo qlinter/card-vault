@@ -1,45 +1,6 @@
-﻿export type CardFormValues = {
-  playerName: string;
-  cardTitle: string;
-  sport: string;
-  team: string;
-  year: string;
-  brand: string;
-  productLine: string;
-  subsetName: string;
-  parallel: string;
-  cardNumber: string;
-  serialNumber: string;
-  serialRange: string;
-  isSerialNumbered: boolean;
-  gradingCompany: string;
-  grade: string;
-  certNumber: string;
-  gradingLink: string;
-  visibility: string;
-  collectionStatus: string;
-  acquisitionMethod: string;
-  purchaseDate: string;
-  initialQuantity: string;
-  purchasePrice: string;
-  gradingFee: string;
-  currentValue: string;
-  purchaseSource: string;
-  historyCurrency: string;
-  valuationDate: string;
-  valuationSource: string;
-  financialRecords: string;
-  tags: string;
-  publicDescription: string;
-  notes: string;
-  isRookie: boolean;
-  isAutograph: boolean;
-  autoType: string;
-  isPatch: boolean;
-  patchType: string;
-};
+﻿export type CardFormValues = typeof emptyCardFormValues;
 
-export const emptyCardFormValues: CardFormValues = {
+export const emptyCardFormValues = {
   playerName: "",
   cardTitle: "",
   sport: "",

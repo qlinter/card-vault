@@ -4,7 +4,7 @@ import sharp from "sharp";
 import proxy from "../lib/ai-proxy-core.js";
 import { generateStudioStage } from "../lib/group-photo-ai-server.ts";
 
-const settings = {apiKey:"studio-test-only", imageModel:"configured-image-model",proxy:proxy.normalizeAiProxy({mode:"direct"})};
+const settings = {imageBase:"https://api.openai.com/v1",provider:"openai" as const, automatic:true, style:"classic" as const, archive:"navy" as const, album:"ivory" as const, source:"openai" as const,apiKey:"studio-test-only", imageModel:"configured-image-model",proxy:proxy.normalizeAiProxy({mode:"direct"})};
 test("stage edit uses the configured image model, two set guides and the original bay proportions", async t => {
   const png = await sharp({create:{width:480,height:140,channels:3,background:"#cfbba7"}}).png().toBuffer();
   t.mock.method(globalThis,"fetch",async (url: string, init: RequestInit) => {

@@ -530,7 +530,9 @@ html[data-ui-locale="en"][data-ui-ready="false"] body {
 .management-table { overflow: auto; max-height: 500px; margin-block: 1rem; }
 .management-table table { width: 100%; border-collapse: collapse; font-size: var(--text-base); }
 .management-table th, .management-table td { padding: .7rem; text-align: left; border-bottom: 1px solid var(--line); max-width: 500px; overflow-wrap: anywhere; }
-.management-table th { position: sticky; top: 0; background: var(--surface); }
+.management-table th { position: sticky; top: 0; background: var(--surface-soft); font-weight: var(--weight-semibold); color: var(--slate); }
+.management-table tbody tr:is(:hover,:focus-within) { background: var(--row-hover); }
+.management-table td { font-variant-numeric: tabular-nums; }
 .management-task { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; padding: 1rem 0; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: inherit; width: 100%; text-align: left; }
 .management-task > div:first-child { display: grid; gap: .4rem; min-width: 0; overflow-wrap: anywhere; }
 .management-task small { color: var(--muted); }
@@ -568,16 +570,16 @@ html[data-ui-locale="en"][data-ui-ready="false"] body {
 .selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
 .view-mode-toggle { margin-left: auto; display: inline-flex; align-items: center; flex: 0 0 auto; gap: 2px; }
 .view-mode-toggle button { display: inline-flex; align-items: center; justify-content: center; width: var(--control-size-icon); height: var(--control-size-icon); padding: 0; border: 0; border-radius: var(--control-radius); background: transparent; color: var(--muted-ink); cursor: pointer; }
-.view-mode-toggle button[aria-pressed=true] { color: var(--ink); }
+.view-mode-toggle button[aria-pressed=true] { color: var(--teal); background: var(--selection); box-shadow: inset 0 0 0 1px var(--selection-edge); }
 .view-mode-toggle button[aria-pressed=true] svg { stroke-width: 1.9; }
-.view-mode-toggle button:hover { color: var(--ink); background: var(--surface-soft); }
+.view-mode-toggle button[aria-pressed=false]:hover { color: var(--ink); background: var(--surface-soft); }
 .view-mode-toggle button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .view-mode-toggle svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-.cards-grid.is-list { grid-template-columns: 1fr; }
+.cards-grid.is-list { grid-template-columns: minmax(0,1fr); gap: .6rem; }
 .card-item > .card-link { display: flex; flex: 1; flex-direction: column; min-width: 0; }
 .card-link:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; border-radius: inherit; }
-.cards-grid.is-list .card-link { display: grid; grid-template-columns: 100px minmax(0,1fr); }
-.cards-grid.is-list .card-thumb { width: 100%; height: 130px; aspect-ratio: auto; object-fit: contain; }
+.cards-grid.is-list .card-link { display: grid; grid-template-columns: clamp(76px,10vw,100px) minmax(0,1fr); }
+.cards-grid.is-list .card-thumb { width: 100%; height: 100%; min-height: 112px; max-height: 140px; align-self: center; aspect-ratio: auto; }
 .cards-grid.is-list .card-body { align-self: center; }
 
 .filter-display-actions { display: flex; align-items: center; gap: .8rem; }
@@ -602,12 +604,9 @@ details > summary:focus-visible { outline: 2px solid var(--teal); outline-offset
 details > summary:not(:has(.disclosure-icon))::after { content: ""; flex: 0 0 6px; width: 6px; height: 6px; margin: 0 .55rem 3px auto; border-right: 1.8px solid currentColor; border-bottom: 1.8px solid currentColor; transform: rotate(45deg); }
 details[open] > summary:not(:has(.disclosure-icon))::after { transform: rotate(225deg); margin-bottom: -3px; }
 details[open] > summary .disclosure-icon { transform: rotate(180deg); }
-.filter-details > summary { width: 24px; min-height: 24px; justify-content: center; gap: 0; margin-inline-start: auto; }
 .ai-settings-toggle { min-height: var(--control-height); }
 .settings-disclosure-content { margin-top: var(--section-gap); }
 
-body:has(.portfolio-page, .settings-page, .shares-page, .entry-page) { --shadow-soft: 0 4px 14px rgb(28 34 45 / .035); --shadow: 0 6px 18px rgb(28 34 45 / .055); background: #f7f9fb; }
-:is(.settings-page, .shares-page, .entry-page) .panel { padding: var(--panel-space); border-color: var(--line); background: var(--surface); backdrop-filter: none; }
 .entry-page .panel .panel, .settings-disclosure-content .panel { box-shadow: none; }
 :is(.mapping-grid, .form-grid, .management-section) :is(input:not([type=checkbox]):not([type=radio]):not([type=range]), select) { min-height: var(--control-height); }
 .share-list-item > div:first-child { min-width: 0; overflow-wrap: anywhere; }
@@ -620,17 +619,7 @@ body:has(.portfolio-page, .settings-page, .shares-page, .entry-page) { --shadow-
 .management-task > div:first-child { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
 
 /* Home overview loads independently of the card list. */
-.home-page .home-summary-grid { --summary-font-size: var(--text-sm); grid-template-columns: repeat(3,minmax(0,1fr)); grid-auto-rows: 1fr; gap: .65rem; margin: 0 0 .8rem; }
-.home-page .home-summary-grid > .panel { display: grid; grid-template-rows: var(--control-height-compact) minmax(34px,1fr) var(--control-height-compact); gap: .25rem; min-height: 122px; min-width: 0; padding: .7rem .9rem; font-size: var(--summary-font-size); }
-.home-page .home-summary-grid .h1 { margin: 0; align-self: center; font-size: inherit; font-weight: var(--weight-bold); line-height: 1.25; }
 .home-summary-grid .home-summary-head { display: flex; align-items: center; gap: .4rem; height: var(--control-height-compact); min-height: var(--control-height-compact); margin-bottom: 0; }
-.home-summary-grid .valuation-total-list { align-self: center; min-width: 0; margin: 0; }
-.home-page .home-summary-grid .valuation-total-item { font-size: var(--text-metric); overflow-wrap: anywhere; }
-.home-summary-grid .valuation-coverage { align-self: center; margin: 0; line-height: 1.5; }
-.home-summary-grid .home-summary-head strong { font-size: inherit; line-height: 1.25; }
-.home-summary-grid .home-summary-head .btn { height: var(--control-height-compact); min-height: var(--control-height-compact); padding: .3rem .65rem; font-size: var(--text-sm); line-height: var(--leading-control); }
-.home-summary-grid .valuation-summary-actions .btn { padding: .3rem .65rem; font-size: var(--text-sm); min-height: var(--control-height-compact); }
-.home-summary-grid .valuation-summary-head { gap: .4rem; }
 .home-summary-grid .panel :is(strong, small) { font-size: var(--summary-font-size); }
 .home-overview-grid { margin-bottom: 1rem; }
 .home-overview-grid > .panel { padding: 1rem 1.2rem; min-width: 0; margin-bottom: 1rem; }
@@ -669,7 +658,8 @@ form.card-entry-form { gap: 0.75rem; }
 .card-entry-form .form-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.65rem 0.75rem; }
 .card-optional-fields { min-width: 0; padding-block: 0.65rem; border-top: 1px solid var(--line); }
 .card-optional-fields > summary { cursor: pointer; font-weight: var(--weight-semibold); color: var(--ink); }
-.card-optional-fields[open] > summary { margin-bottom: 0.75rem; }
+.card-optional-fields[open] > summary { margin-bottom: .75rem; }
+.card-optional-fields > summary:is(:hover, :focus-visible), .card-optional-fields[open] > summary { color: var(--teal); }
 .card-entry-form .card-field-wide { grid-column: span 2; }
 .card-entry-form label.field { min-width: 0; gap: 0.3rem; }
 .card-entry-form label.field > span { font-size: var(--text-sm); line-height: 1.4; }
@@ -712,7 +702,6 @@ form.card-entry-form { gap: 0.75rem; }
   .card-entry-form .ai-actions { justify-self: start; }
 }
 
-.valuation-summary-label { display: flex; align-items: center; gap: 0.4rem; }
 .valuation-visibility-toggle { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 5px; border: 0; border-radius: 6px; color: var(--muted-ink); background: transparent; cursor: pointer; }
 .valuation-visibility-toggle:hover { background: var(--surface-soft); color: var(--ink); }
 .valuation-visibility-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

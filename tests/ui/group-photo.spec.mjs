@@ -316,3 +316,62 @@ test("filtered owner selection uses only an accepted studio image and downloads 
     expect(new URL(page.url()).searchParams.get("group")).toBe("Jordan Lee");
   } finally {await remove();}
 });
+
+test("four studio styles render together in every layout using only accepted images",async({page})=>{
+  const group="Studio style survey";
+  const files=["sample-album-ivory.jpg","portrait.png","sample-archive-navy.jpg","sample-team.jpg"];
+  const clean=[];
+  withUiDatabase(db=>{
+    for (let i=0;i<files.length;i++) {
+      const id="styles-"+i;
+      db.prepare("INSERT INTO Card(id,playerName,cardTitle,sport,gradingCompany) VALUES(?,?,?,'Basketball',?)").run(id,group,"Studio "+i,files[i]==="portrait.png" ? "PSA" : null);
+      db.prepare("INSERT INTO CardImage(id,cardId,path) VALUES(?,?,'/media/ui-card-1.webp')").run(id+"-front",id);
+    }
+  });
+  try {
+    for (const [i,file] of files.entries()) {
+      const bytes=await sharp(path.join("public/studio-style",file)).png().toBuffer();
+      clean.push(await installStudioPhoto("styles-"+i,bytes));
+    }
+    let remoteCalls=0;
+    await page.route("**/api/studio/group-photo",async route=>{
+      remoteCalls++;
+      const plate=await sharp({create:{width:1200,height:720,channels:3,background:"#ebe2da"}}).png().toBuffer();
+      await route.fulfill({contentType:"image/png",body:plate});
+    });
+    await page.goto("/showcase/group-photo?group="+encodeURIComponent(group));
+    await expect(page.locator(".group-photo-list li")).toHaveCount(4);
+    const image=page.getByRole("img",{name:"合影预览"});
+    for (const style of ["stage","tiers","wall","mosaic"]) {
+      await page.getByLabel("构图").selectOption(style);
+      await page.getByRole("button",{name:"生成预览"}).click();
+      await expect(image).toBeVisible();
+      const pixels=await image.evaluate(async img=>{
+        await img.decode();
+        const canvas=document.createElement("canvas");
+        canvas.width=400;canvas.height=160;
+        const ctx=canvas.getContext("2d");
+        ctx.drawImage(img,0,0,400,160);
+        const data=ctx.getImageData(0,0,400,160).data;
+        let dark=0,blue=0;
+        for (let i=0;i<data.length;i+=4) {
+          if (data[i]<85 && data[i+1]<85 && data[i+2]<85) dark++;
+          if (data[i+2]>105 && data[i+2]>data[i]+60 && data[i+2]>data[i+1]+30) blue++;
+        }
+        return {dark,blue};
+      });
+      expect(pixels.dark).toBeGreaterThan(500);
+      expect(pixels.blue).toBeGreaterThan(100);
+      await image.screenshot({path:"logs/v180-mixed-"+style+".png"});
+    }
+    expect(remoteCalls).toBe(0);
+    await page.getByLabel("构图").selectOption("tiers");
+    await page.getByRole("button",{name:"AI 展台精修"}).click();
+    await expect(image).toBeVisible();
+    expect(remoteCalls).toBe(1);
+  } finally {
+    await page.close();
+    for (const remove of clean) await remove();
+    withUiDatabase(db=>db.prepare("DELETE FROM Card WHERE playerName=?").run(group));
+  }
+});

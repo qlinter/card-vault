@@ -6,9 +6,9 @@ Card Vault 是本地优先的 Windows 球星卡收藏管理应用，基于 Next.
 
 ## 当前版本
 
-当前源码版本为 `1.7.3`。历史展馆图预览、合影较准和维护改动见 [v1.7.3 版本说明](./docs/release-v1.7.3.md)。
+[v1.8.0 版本说明](./docs/release-v1.8.0.md)涵盖四款摄影样式、展馆图核对、页面排版和数据管理更新。
 
-已发布的 Windows 版本为 v1.7.2。在 [v1.7.2 下载页](https://github.com/qlinter/card-vault/releases/tag/v1.7.2) 获取 Windows x64 安装包 `card-vault-1.7.2-setup.exe`、便携包 `card-vault-1.7.2-portable.zip` 及 SHA-256 校验清单。该版本未签名。
+Windows x64 版本 `1.8.0` 的[发布页](https://github.com/qlinter/card-vault/releases/tag/v1.8.0)提供安装包 `card-vault-1.8.0-setup.exe`、便携包 `card-vault-1.8.0-portable.zip` 和 SHA-256 清单。升级前请先[完整备份](./docs/data-guide.md#backup)。
 
 ## 主要能力
 

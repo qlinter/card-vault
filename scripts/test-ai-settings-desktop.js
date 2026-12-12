@@ -78,15 +78,21 @@ async function run(locale) {
     await key.pressSequentially("fixture-key");
     await page.route("**/api/ai/models", route => route.fulfill({ json: { models: ["fixture-option"] } }));
     await page.route("**/api/ai/test-settings", route => route.fulfill({ json: { ok: true, capability: "text", route: { source: "direct", connection: "direct", attempt: 1 } } }));
-    await page.getByRole("button", { name: l("读取模型", "Load Models"), exact: true }).click();
+    await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole("button", { name: l("读取模型", "Load Models"), exact: true }).click();
     await page.getByRole("combobox", { name: l("选择模型", "Select Model"), exact: true }).selectOption("fixture-option");
-    await page.getByRole("button", { name: l("测试连接", "Test Connection"), exact: true }).click();
+    await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole("button", { name: l("测试连接", "Test Connection"), exact: true }).click();
     await expect(page.locator(".ai-capability-result")).toBeVisible();
     await key.fill(""); // Exercise IPC persistence without depending on device encryption.
     await page.getByRole("combobox", { name: l("连接方式", "Connection mode"), exact: true }).selectOption("auto");
     await page.getByRole("combobox", { name: l("连接方式", "Connection mode"), exact: true }).selectOption("direct");
     const studioPanel = page.locator(".studio-configuration");
-    await studioPanel.getByLabel(l("图片模型", "Image model"), { exact: true }).fill("fixture-image");
+    await page.route("**/api/studio/connection", route => route.fulfill({ json: { result:"ready",models:["fixture-image"] } }));
+    await studioPanel.getByRole("button",{name:l("测试连接","Test Connection"),exact:true}).click();
+    await expect(studioPanel.getByRole("status")).toHaveText(l("连接测试通过。","Connection successful."));
+    await studioPanel.getByRole("button",{name:l("读取模型","Load Models"),exact:true}).click();
+    await expect(studioPanel.getByRole("status")).toHaveText(l("已读取 1 个图片模型。","Found 1 image model."));
+    await studioPanel.getByRole("combobox",{name:l("选择图片模型","Select image model"),exact:true}).selectOption("fixture-image");
+    await expect(studioPanel.getByLabel(l("图片模型","Image model"),{exact:true})).toHaveValue("fixture-image");
     await studioPanel.getByLabel(l("密钥来源", "Key source")).selectOption("independent");
     await service.selectOption("deepseek");
     await page.getByLabel("Model", { exact: true }).fill("fixture-deepseek");

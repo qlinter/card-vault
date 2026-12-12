@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspaceIcon } from "./workspace-icon";
 import { UiText } from "@/components/ui-text";
 import Link from "next/link";
 import { useActionState, useEffect, useState } from "react";
@@ -51,7 +52,7 @@ export function FinancialSettings({ config }: { config: FinancialConfig }) {
   const [state, action, pending] = useActionState(savePrimaryCurrency, {});
   useEffect(() => { if (window.location.hash === "#financial-settings") setIsOpen(true); }, []);
   return <section className="panel settings-section" id="financial-settings" data-i18n-skip>
-    <button type="button" className="ai-settings-toggle" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen} aria-label={text(isOpen ? "收起财务" : "展开财务", isOpen ? "Collapse Finance" : "Expand Finance")}><span><strong>{text("财务", "Finance")}</strong></span><DisclosureIcon expanded={isOpen} /></button>
+    <button type="button" className="ai-settings-toggle" onClick={() => setIsOpen(!isOpen)} aria-expanded={isOpen} aria-label={text(isOpen ? "收起财务" : "展开财务", isOpen ? "Collapse Finance" : "Expand Finance")}><span><WorkspaceIcon name="financial-settings" /><strong>{text("财务", "Finance")}</strong></span><DisclosureIcon expanded={isOpen} /></button>
     {isOpen ? <div className="financial-settings-body">
       <p className="finance-rules-link"><Link href="/settings/guide#finance">{text("查看财务计算规则 →", "Financial calculation rules →")}</Link></p>
       <form action={action} className="primary-currency-form"><label className="field"><span>{text("主币种", "Primary currency")}</span><select name="reportingCurrency" defaultValue={config.reportingCurrency}><option value="CNY">CNY</option><option value="USD">USD</option></select></label><button className="btn btn-secondary" disabled={pending}>{text(pending ? "正在保存…" : "保存主币种", pending ? "Saving…" : "Save primary currency")}</button><Feedback state={state} pending={pending} /></form>

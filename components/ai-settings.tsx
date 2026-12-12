@@ -1,25 +1,26 @@
 "use client";
 
+import { WorkspaceIcon } from "./workspace-icon";
 import { SettingsSubsection } from "./settings-subsection";
 import { AiProxySettings } from "./ai-proxy-settings";
 
 import { UiText, UiElement } from "@/components/ui-text";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useAiSettingsRequests } from "./use-ai-settings-requests";
+import { AiServiceActions } from "./ai-service-actions";
 import { StudioConfiguration } from "./studio-configuration";
 import { StudioRecovery } from "./studio-recovery";
 import { useLanguage } from "./language-provider";
 import { DisclosureIcon } from "@/components/disclosure-icon";
 import { errorMessage } from "@/lib/feedback-messages";
-import { builtInAiProviders, normalizeProvider, normalizeSettings, publicAiSettings } from "@/lib/ai-settings-core";
+import { builtInAiProviders, mapBuiltIns, normalizeProvider, normalizeSettings, publicAiSettings } from "@/lib/ai-settings-core";
 import type { AiProvider, PublicAiSettings, PublicCustomProviderSettings } from "@/lib/ai-settings";
 
 type PublicSettings = PublicAiSettings & { keyRecoveryRequired?: boolean };
 
 const emptySettings: PublicSettings = publicAiSettings(normalizeSettings());
 type SettingsSection = "recognition" | "studio" | "proxy";
-type BuiltInProvider = Exclude<AiProvider, "custom">;
-const emptyApiKeys: Record<BuiltInProvider, string> = { openai: "", minimax: "", deepseek: "" };
+const emptyApiKeys = mapBuiltIns(() => "");
 
 function loadedPublicSettings(value: Partial<PublicSettings>): PublicSettings {
   return {
@@ -28,9 +29,7 @@ function loadedPublicSettings(value: Partial<PublicSettings>): PublicSettings {
     keyRecoveryRequired: Boolean(value.keyRecoveryRequired),
     studio: { ...emptySettings.studio, ...value.studio },
     proxy: { ...emptySettings.proxy, ...value.proxy },
-    openai: { ...emptySettings.openai, ...value.openai },
-    minimax: { ...emptySettings.minimax, ...value.minimax },
-    deepseek: { ...emptySettings.deepseek, ...value.deepseek },
+    ...mapBuiltIns(id => ({ ...emptySettings[id], ...value[id] })),
     customProviders: Array.isArray(value.customProviders) ? value.customProviders : []
   };
 }
@@ -109,8 +108,12 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
     };
   }, []);
 
-  const savedStudioKey = savedSettings?.studio.keySource === "openai"
-    ? savedSettings.openai.hasApiKey : Boolean(savedSettings?.studio.hasApiKey);
+  const savedStudio = savedSettings?.studio;
+  const studioDirty = Boolean(studioKey || clearStudioKey || (savedStudio &&
+    (Object.keys(savedStudio) as (keyof typeof savedStudio)[]).some(key => savedStudio[key] !== settings.studio[key])));
+  const savedStudioKey = Boolean(savedStudio && (savedStudio.provider === "minimax"
+    ? savedStudio.minimaxKeySource === "independent" ? savedStudio.hasMinimaxApiKey : savedSettings?.minimax.hasApiKey
+    : savedStudio.keySource === "independent" ? savedStudio.hasApiKey : savedSettings?.openai.hasApiKey));
   const loadMessage = loadError ?? (savedSettings?.keyRecoveryRequired
     ? "检测到已保存的 AI 凭据无法由当前设备解密，请重新输入 API Key 或代理密码并保存；其他设置已保留。" : null);
   const currentCustom = activeCustom(settings);
@@ -121,17 +124,14 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
   const requestContext = JSON.stringify([modelListContext, settings.provider === "custom" ? currentCustom?.model : settings[settings.provider].model]);
 
   function recognitionDraft() {
-    const builtInDraft = (provider: BuiltInProvider) => ({
-      endpoint: settings[provider].endpoint,
-      apiKey: apiKeys[provider] || undefined,
-      model: settings[provider].model
-    });
     return {
       provider: settings.provider,
       activeCustomId: settings.activeCustomId,
-      openai: builtInDraft("openai"),
-      minimax: builtInDraft("minimax"),
-      deepseek: builtInDraft("deepseek"),
+      ...mapBuiltIns(id => ({
+        endpoint: settings[id].endpoint,
+        apiKey: apiKeys[id] || undefined,
+        model: settings[id].model
+      })),
       customProviders: settings.customProviders.map((item) => ({
         id: item.id,
         name: item.name,
@@ -240,15 +240,20 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
     setSaveMessages(current => ({ ...current, [section]: "" }));
     try {
       const draft = section === "studio"
-        ? { studio: { model: settings.studio.model, keySource: settings.studio.keySource, apiKey: clearStudioKey ? "" : studioKey || undefined } }
+        ? { studio: {
+            provider: settings.studio.provider, automatic: settings.studio.automatic, style: settings.studio.style,
+            archive: settings.studio.archive, album: settings.studio.album, model: settings.studio.model,
+            keySource: settings.studio.keySource, minimaxModel: settings.studio.minimaxModel, minimaxKeySource: settings.studio.minimaxKeySource,
+            [settings.studio.provider === "minimax" ? "minimaxApiKey" : "apiKey"]: clearStudioKey ? "" : studioKey || undefined
+          } }
         : section === "proxy" ? { proxy: proxyDraft() } : recognitionDraft();
       const saved = loadedPublicSettings(await window.cardVaultDesktop.saveAiSettings(draft));
       setSavedSettings(saved);
+      setSaveRevision(revision => revision + 1);
       if (section === "studio") {
         setSettings(current => ({ ...current, studio: saved.studio }));
         setStudioKey("");
         setClearStudioKey(false);
-        setSaveRevision(revision => revision + 1);
       } else if (section === "proxy") {
         setSettings(current => ({ ...current, proxy: saved.proxy }));
         setProxyPassword("");
@@ -313,7 +318,7 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
     <section id="ai-settings" className="panel settings-section ai-settings-panel">
       <UiElement as="button" uiAttributes={["aria-label"]} type="button" className="ai-settings-toggle"
         onClick={() => { setPendingDeleteId(null); setIsOpen(value => !value); }} aria-expanded={isOpen} aria-label={isOpen ? "收起 AI" : "展开 AI"}>
-        <span><strong>AI</strong></span><DisclosureIcon expanded={isOpen} />
+        <span><WorkspaceIcon name="ai-settings" /><strong>AI</strong></span><DisclosureIcon expanded={isOpen} />
       </UiElement>
 
       {isOpen ? <fieldset className="ai-settings-fields" disabled={saving !== null || !loaded} onChangeCapture={event => {
@@ -365,22 +370,23 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
                 <label className="field full"><span><UiText text="模型列表 Endpoint（可选）" /></span><UiElement as="input" uiAttributes={["placeholder"]} value={currentCustom.modelsEndpoint} onChange={event => updateCurrentCustom({ modelsEndpoint: event.target.value })} placeholder="留空时从 /chat/completions 自动推断 /models" disabled={!isDesktop} /></label>
               </> : settings.provider === "custom" ? <p className="muted full"><UiText text="尚未创建自定义配置，请点击“新增自定义 AI”。" /></p> : null}
           </div>
-          <div className="ai-actions">
-            <button type="button" className="btn btn-secondary" onClick={handleTest} disabled={isTesting || !testable}>{isTesting ? <UiText text="测试中..." /> : <UiText text="测试连接" />}</button>
-            <button type="button" className="btn btn-secondary" onClick={handleLoadModels} disabled={isLoadingModels || !modelsReadable}>{isLoadingModels ? <UiText text="读取中..." /> : <UiText text="读取模型" />}</button>
+          <AiServiceActions onTest={handleTest} onModels={handleLoadModels} testing={isTesting} loading={isLoadingModels} canTest={testable} canLoad={modelsReadable}>
             {saveButton("recognition")}
-          </div>
+          </AiServiceActions>
           {testRoute ? <p className="muted ai-route-result"><UiText text={{ direct: "直连设置", bypass: "绕过规则", manual: "手动代理", environment: "环境代理", system: "系统规则" }[testRoute.source]} /> · <UiText text={testRoute.connection === "direct" ? "直连" : "经代理连接"} />{testRoute.protocol ? ` (${testRoute.protocol.toUpperCase()})` : ""}</p> : null}
           {textTestPassed ? <p className="muted ai-capability-result"><UiText text="文本连接通过；图片识别能力需另行确认。" /></p> : null}
           {message && <p className="muted" role="status"><UiText text={message} /></p>}
           {saveFeedback("recognition")}
         </SettingsSubsection>
-        <StudioRecovery hasKey={savedStudioKey}>
+        <StudioRecovery hasKey={savedStudioKey} dirty={studioDirty} revision={saveRevision}>
           <StudioConfiguration key={saveRevision} saveButton={saveButton("studio")}
-            value={settings.studio} onChange={patch => setSettings(current => ({ ...current, studio: { ...current.studio, ...patch } }))}
+            value={settings.studio} onChange={patch => {
+              if (patch.provider || patch.keySource || patch.minimaxKeySource) { setStudioKey(""); setClearStudioKey(false); }
+              setSettings(current => ({ ...current, studio: { ...current.studio, ...patch } }));
+            }}
             secret={studioKey} onSecret={value => { setStudioKey(value); setClearStudioKey(false); }}
             clear={clearStudioKey} onClear={value => { setClearStudioKey(value); if (value) setStudioKey(""); }}
-            disabled={!isDesktop} />
+            disabled={!isDesktop || Boolean(saving)} />
           {saveFeedback("studio")}
         </StudioRecovery>
         <AiProxySettings value={settings.proxy} onChange={patch => setSettings(current => ({ ...current, proxy: { ...current.proxy, ...patch } }))} password={proxyPassword} onPassword={setProxyPassword} clearPassword={clearProxyPassword} onClearPassword={setClearProxyPassword} disabled={!isDesktop}>

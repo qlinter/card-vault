@@ -24,7 +24,7 @@ test("status filters and editors share the owned order and preserve quantity and
     await expect(page.locator(".details")).toContainText(labels[index]);
     await page.goto(`/?collectionStatus=${status}&q=Jordan`, { waitUntil: "networkidle" });
     await expect(page.locator('[name="collectionStatus"] option')).toHaveText(["收藏状态", ...labels]);
-    await expect(page.locator(".valuation-total-list")).toContainText("3,760");
+    await expect(page.locator(".valuation-total-item")).toContainText("3,760");
     expect(fixture(db => db.prepare("SELECT quantity, valueMinor FROM CardReport WHERE cardId='ui-card-1'").get())).toEqual({ quantity: 2, valueMinor: 376000 });
   }
   await page.goto("/portfolio", { waitUntil: "networkidle" });

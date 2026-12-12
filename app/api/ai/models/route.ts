@@ -6,36 +6,10 @@ import {
   getChatCompletionsHeaders,
   getModelsUrl
 } from "@/lib/ai-settings";
+import { extractModelIds, modelEntries } from "@/lib/ai-models";
 import { errorMessage } from "@/lib/feedback-messages";
 
 export const runtime = "nodejs";
-
-function extractModelIds(value: unknown): string[] {
-  if (!value || typeof value !== "object") {
-    return [];
-  }
-
-  const data = Array.isArray((value as { data?: unknown }).data)
-    ? ((value as { data: unknown[] }).data)
-    : Array.isArray((value as { value?: unknown }).value)
-      ? ((value as { value: unknown[] }).value)
-      : [];
-
-  return [
-    ...new Set(
-      data
-        .map((item) => {
-          if (!item || typeof item !== "object") {
-            return null;
-          }
-          const record = item as Record<string, unknown>;
-          return record.id || record.model || record.name;
-        })
-        .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
-        .map((item) => item.trim())
-    )
-  ].sort((a, b) => a.localeCompare(b));
-}
 
 export async function POST(request: NextRequest) {
   try {
@@ -61,7 +35,7 @@ export async function POST(request: NextRequest) {
     }
 
     const data = await response.json();
-    return NextResponse.json({ models: extractModelIds(data) });
+    return NextResponse.json({ models: extractModelIds(modelEntries(data) ?? []) });
   } catch (error) {
     const message = error instanceof Error && error.name === "TimeoutError" ? "读取模型超时，请检查网络和代理设置。" : errorMessage(error, "读取模型失败。");
     return NextResponse.json({ error: message }, { status: 400 });

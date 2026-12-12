@@ -1,4 +1,5 @@
 const fs = require("node:fs");
+const { mediaDirectories } = require("../../lib/storage-paths-core");
 const path = require("node:path");
 const { writeJsonAtomic } = require("../../lib/atomic-json");
 
@@ -35,7 +36,7 @@ function directoryFiles(directoryPath) {
 function hasExistingStorageData(dataDir) {
   const databaseNames = ["dev.db", "dev.db-journal", "dev.db-shm", "dev.db-wal"];
   if (databaseNames.some((name) => fs.existsSync(path.join(dataDir, name)))) return true;
-  return ["uploads", "share-covers", "share-backgrounds", "entry-queue", "schema-backups"].some((directory) => directoryHasEntries(path.join(dataDir, directory)));
+  return [...Object.values(mediaDirectories), "schema-backups"].some((directory) => directoryHasEntries(path.join(dataDir, directory)));
 }
 
 module.exports = {

@@ -1,14 +1,34 @@
 const assert = require("node:assert/strict");
 const http = require("node:http");
 const test = require("node:test");
-const { fetchTestServer } = require("../scripts/test-http-flow-utils");
+const { appendActionFields, fetchTestServer, listenTestServer } = require("../scripts/test-http-flow-utils");
+
+test("action fixtures only use fields and versions from the requested form", () => {
+  const html = '<form><input type="hidden" name="$ACTION_ID_wrong"/><input name="editVersion" value="old"/></form>' +
+    '<form class="share-form"><input type="hidden" name="$ACTION_REF_1"/><input type="hidden" name="$ACTION_1:0" value="&quot;abc&amp;&quot;"/><input name="editVersion" value="a&amp;b"/></form>';
+  const data = new FormData();
+  appendActionFields(data, html, '<form class="share-form"');
+  assert.deepEqual([...data], [["$ACTION_REF_1", ""], ["$ACTION_1:0", '"abc&"'], ["editVersion", "a&b"]]);
+  assert.throws(() => appendActionFields(data, html, "missing"), /Missing action form/);
+  assert.throws(() => appendActionFields(data, "<form>Edit</form>", "Edit"), /Missing Server Action/);
+});
 
 async function localServer(t, handler) {
   const server = http.createServer(handler);
   t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
-  await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
-  return `http://127.0.0.1:${server.address().port}`;
+  return `http://127.0.0.1:${await listenTestServer(server)}`;
 }
+
+test("HTTP fixtures use Fetch-compatible ports and handle occupied ones", async t => {
+  const first = http.createServer();
+  const second = http.createServer();
+  t.after(() => { first.close(); second.close(); });
+  const port = await listenTestServer(first);
+  assert.ok(port >= 20000 && port < 45000);
+  const alternate = await listenTestServer(second, port);
+  assert.ok(alternate > port);
+  assert.equal(second.address().port, alternate);
+});
 
 test("fixture HTTP requests use separate connections and preserve headers, bodies and error responses", async t => {
   const sockets = new Set();

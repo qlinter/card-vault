@@ -13,6 +13,7 @@ export const userGuideSections = [
     ["右上角语言菜单切换中文或英文，仅改变界面文字，不改写卡名、主体、标签或备注。", "The language menu switches interface text between Chinese and English without changing card titles, subjects, tags or notes."]
   ] },
   { id: "cards", zh: "卡牌录入与维护", en: "Card entry & maintenance", items: [
+    ["在「设置 → AI → 制图与合影」选择服务、样式和自动生成。保存后仅影响新任务。补图时可勾选卡牌，点击「待确认」逐张核对。单卡编辑页可导出已采用的 JPG。", "Choose a service, style and automatic generation in Settings → AI → Image creation and group photos. Changes apply to new jobs only. Select cards for missing images and open Awaiting review to compare results. Export accepted images as JPG in the card editor."],
     ["编辑卡牌时，可重新生成或「上传展馆图」。点「采用新图」用于展示和合影，或点「保留原图」继续使用现有展馆图。", "In the card editor, regenerate or choose Upload studio image. Choose Use new image for the showcase and group photos, or Keep original image to keep the current studio photo."],
     ["多图上传后，预览中标有「✓ 首图」的照片用于收藏封面和生成 AI 展馆图。点击其他照片的「设为首图」即可改选。编辑时切换首图会保留原照片，如需移除旧照片，在旧照片下勾选「删除此图」。", "The photo marked with a check is the front used for the collection cover and AI studio image. Choose Set as front on another preview to switch. Switching keeps the previous photo. To remove the old photo, select its delete checkbox."],
     ["返回上一页会跳过编辑页面。筛选卡牌后完成编辑，再返回会回到原筛选结果，并保留条件与排序。", "Back skips editing pages. After editing a filtered card, it returns to the original results with filters and sorting preserved."],

@@ -1,5 +1,4 @@
-import type { CardFormValues } from "./card-form-values.ts";
-import { emptyCardFormValues } from "./card-form-values.ts";
+import { type CardFormValues, emptyCardFormValues } from "./card-form-values.ts";
 import {
   cardTextLimits,
   normalizeCardCollectionStatus,
@@ -15,45 +14,11 @@ import { readEntryFinance } from "./card-entry-finance.ts";
 export const draftConflictMessage = "草稿已在其他窗口更改或结束，当前输入已保留。";
 export const cardEntryDraftSchemaVersion = 1;
 
-const cardFormStringFields = [
-  "playerName",
-  "cardTitle",
-  "sport",
-  "team",
-  "year",
-  "brand",
-  "productLine",
-  "subsetName",
-  "parallel",
-  "cardNumber",
-  "serialNumber",
-  "serialRange",
-  "gradingCompany",
-  "grade",
-  "certNumber",
-  "gradingLink",
-  "visibility",
-  "collectionStatus",
-  "acquisitionMethod", "purchaseDate",
-  "initialQuantity",
-  "purchasePrice",
-  "gradingFee",
-  "currentValue",
-  "purchaseSource",
-  "historyCurrency",
-  "valuationDate",
-  "valuationSource",
-  "financialRecords",
-  "tags",
-  "publicDescription",
-  "notes",
-  "autoType",
-  "patchType"
-] as const satisfies readonly (keyof CardFormValues)[];
-
-const cardFormBooleanFields = [
-  "isSerialNumbered", "isRookie", "isAutograph", "isPatch"
-] as const satisfies readonly (keyof CardFormValues)[];
+// The defaults define both the draft allowlist and each input type.
+const formFields = Object.keys(emptyCardFormValues) as (keyof CardFormValues)[];
+type FieldsOfType<T> = { [K in keyof CardFormValues]: CardFormValues[K] extends T ? K : never }[keyof CardFormValues];
+const cardFormStringFields = formFields.filter((key): key is FieldsOfType<string> => typeof emptyCardFormValues[key] === "string");
+const cardFormBooleanFields = formFields.filter((key): key is FieldsOfType<boolean> => typeof emptyCardFormValues[key] === "boolean");
 
 type CardEntrySaveIntent = "view" | "continue";
 
@@ -65,44 +30,28 @@ export function normalizeCardEntryId(value: unknown): string | undefined {
   return /^[A-Za-z0-9_-]{1,128}$/.test(normalized) ? normalized : undefined;
 }
 
-function freshEmptyValues(): CardFormValues {
-  return { ...emptyCardFormValues };
-}
-
-function boundedDraftString(value: unknown): string {
-  return typeof value === "string" ? value.slice(0, maxDraftFieldLength) : "";
-}
-
-export function normalizeCardFormValues(input: unknown): CardFormValues {
-  const source = input && typeof input === "object"
-    ? input as Record<string, unknown>
-    : {};
-  const values = freshEmptyValues();
-
+function collectValues(read: (field: keyof CardFormValues) => unknown, checked: (value: unknown) => boolean): CardFormValues {
+  const values = { ...emptyCardFormValues };
   for (const field of cardFormStringFields) {
-    const value = field === "financialRecords" && typeof source[field] === "string"
-      ? source[field]
-      : boundedDraftString(source[field]);
-    values[field] = value || emptyCardFormValues[field];
+    const raw = read(field);
+    if (typeof raw === "string" && raw) {
+      values[field] = field === "financialRecords" ? raw : raw.slice(0, maxDraftFieldLength);
+    }
   }
-  for (const field of cardFormBooleanFields) {
-    values[field] = source[field] === true;
-  }
-
+  for (const field of cardFormBooleanFields) values[field] = checked(read(field));
   return values;
 }
 
+export function normalizeCardFormValues(input: unknown): CardFormValues {
+  const source = input && typeof input === "object" ? input as Record<string, unknown> : {};
+  return collectValues(field => source[field], value => value === true);
+}
+
 export function readCardFormValues(formData: FormData): CardFormValues {
-  const source: Record<string, unknown> = {};
-  for (const field of cardFormStringFields) {
-    const value = formData.get(field);
-    source[field] = typeof value === "string" ? value : "";
-  }
-  for (const field of cardFormBooleanFields) {
-    source[field] = formData.get(field) === "on" || formData.get(field) === "true";
-  }
-  source.financialRecords = readEntryFinance(formData);
-  return normalizeCardFormValues(source);
+  return collectValues(
+    field => field === "financialRecords" ? readEntryFinance(formData) : formData.get(field),
+    value => value === "on" || value === "true"
+  );
 }
 
 export function readCardEntrySaveIntent(formData: FormData): CardEntrySaveIntent {
@@ -118,7 +67,7 @@ export function parseCardEntryDraftValues(value: string): CardFormValues {
   try {
     return normalizeCardFormValues(JSON.parse(value));
   } catch {
-    return freshEmptyValues();
+    return { ...emptyCardFormValues };
   }
 }
 

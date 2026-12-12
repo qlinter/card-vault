@@ -1,5 +1,6 @@
 "use client";
 
+import { CardStudioPanel } from "./card-studio-panel";
 import { UiElement, UiText } from "@/components/ui-text";
 import { cardImageSelectionError } from "@/lib/card-image-limits.js";
 import type { DraftImage } from "@/lib/card-entry-draft-images.js";
@@ -34,7 +35,7 @@ type NewImagePreview = {
 
 type CardImageFieldsProps = {
   children?: ReactNode;
-  studioPanel?: ReactNode;
+  studioCardId?: string;
   mode: "create" | "edit";
   cardTitle: string;
   existingImages: ExistingImage[];
@@ -52,7 +53,7 @@ function RotationButtons({ label, onLeft, onRight }: { label: string; onLeft: ()
   );
 }
 
-export function CardImageFields({ mode, cardTitle, existingImages, queuedImages, draftImages, initialFrontChoice, children, studioPanel }: CardImageFieldsProps) {
+export function CardImageFields({ mode, cardTitle, existingImages, queuedImages, draftImages, initialFrontChoice, children, studioCardId }: CardImageFieldsProps) {
   const [existingRotations, setExistingRotations] = useState<Record<string, number>>(() => Object.fromEntries(
     existingImages.map((image) => [image.id, normalizeCardImageRotation(image.rotation)])
   ));
@@ -68,6 +69,9 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
     ...newImages.map((_, index) => "new:" + index)
   ];
   const front = available.includes(choice) ? choice : available[0] ?? "";
+  const savedFront = existingImages[0];
+  const frontChanged = savedFront && (front !== "existing:" + savedFront.id ||
+    toPersistedCardImageRotation(existingRotations[savedFront.id]) !== savedFront.rotation);
   function selectFront(key: string) {
     setChoice(key);
     fileInput.current?.form?.dispatchEvent(new Event("input", { bubbles: true }));
@@ -240,7 +244,7 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
               ))}
             </div>
           </section>
-          {studioPanel}
+          {studioCardId && <CardStudioPanel id={studioCardId} front={savedFront} frontChanged={frontChanged} />}
         </div>
 
       ) : null}

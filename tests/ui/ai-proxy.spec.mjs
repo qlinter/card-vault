@@ -50,7 +50,7 @@ for (const locale of ["zh", "en"]) test("AI proxy settings preserve per-device d
   await page.getByRole("button", { name: locale === "en" ? "Save Settings" : "保存设置", exact: true }).and(page.locator('[data-save-section="proxy"]')).click();
   expect((await page.evaluate(() => window.__proxyDraft)).proxy.password).toBe("");
   await page.route("**/api/ai/test-settings", route => route.fulfill({ json: { ok: true, capability: "text", route: { source: "system", connection: "proxy", protocol: "https", attempt: 1 } } }));
-  await page.getByRole("button", { name: locale === "en" ? "Test Connection" : "测试连接", exact: true }).click();
+  await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole("button", { name: locale === "en" ? "Test Connection" : "测试连接", exact: true }).click();
   await expect(page.locator(".ai-route-result")).toHaveText(locale === "en" ? "System rule · Via proxy (HTTPS)" : "系统规则 · 经代理连接 (HTTPS)");
   await expect(page.locator(".ai-capability-result")).toHaveText(locale === "en" ? "Text connection passed; image support still needs verification." : "文本连接通过；图片识别能力需另行确认。");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

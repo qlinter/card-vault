@@ -8,6 +8,7 @@ import {
   normalizeCardFormValues,
   parseCardEntryDraftValues,
   readCardEntrySaveIntent,
+  readCardFormValues,
   serializeCardEntryDraftValues
 } from "../lib/card-entry-domain.ts";
 import { emptyCardFormValues } from "../lib/card-form-values.ts";
@@ -30,6 +31,20 @@ test("draft values keep only known bounded fields and stable defaults", () => {
   assert.equal("totalCost" in values, false);
   assert.deepEqual(parseCardEntryDraftValues(serializeCardEntryDraftValues(values)), values);
   assert.deepEqual(parseCardEntryDraftValues("not-json"), emptyCardFormValues);
+});
+
+test("form and draft share defaults but keep their checkbox and finance formats", () => {
+  const form = new FormData();
+  form.set("isRookie", "on");
+  form.set("isPatch", "true");
+  form.set("isAutograph", "false");
+  form.set("isSerialNumbered", "1");
+  form.set("financialRecords", "ignore this hidden value");
+  form.set("unknown", "x");
+  assert.deepEqual(readCardFormValues(form), { ...emptyCardFormValues, isRookie: true, isPatch: true });
+  const financialRecords = JSON.stringify([{ notes: "x".repeat(10010) }]);
+  const draft = normalizeCardFormValues({ isRookie: "on", isPatch: "true", isSerialNumbered: true, financialRecords });
+  assert.deepEqual(draft, { ...emptyCardFormValues, isSerialNumbered: true, financialRecords });
 });
 
 test("draft content and title reflect meaningful entry fields", () => {

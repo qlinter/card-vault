@@ -11,6 +11,12 @@ import {
 import { shareGalleryTemplates } from "@/lib/share-templates";
 import { shareThemes, type ShareThemeId } from "@/lib/share-themes";
 
+const compositionOptions = [
+  { field: "typography", label: "字体风格", options: shareTypographyOptions },
+  { field: "density", label: "内容密度", options: shareDensityOptions },
+  { field: "imageFit", label: "图片构图", options: shareImageFitOptions }
+] as const;
+
 const themeCategories = [...new Set(shareThemes.map((theme) => theme.category))];
 
 export function ShareGalleryVisualPanel({
@@ -86,32 +92,19 @@ export function ShareGalleryVisualPanel({
         <details className="full share-visual-details"><summary><UiText text="微调视觉参数" /></summary><div className="form-grid">
         <div className="field full share-visual-controls">
           <span><UiText text={"背景与文字面板"} /></span>
-          <label>
-            <span><UiText text={"水平焦点 "} />{presentation.backgroundPosition.x}%</span>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              value={presentation.backgroundPosition.x}
-              onChange={(event) => onPresentationChange((current) => ({
-                ...current,
-                backgroundPosition: { ...current.backgroundPosition, x: Number(event.target.value) }
-              }))}
-            />
-          </label>
-          <label>
-            <span><UiText text={"垂直焦点 "} />{presentation.backgroundPosition.y}%</span>
-            <input
-              type="range"
-              min="0"
-              max="100"
-              value={presentation.backgroundPosition.y}
-              onChange={(event) => onPresentationChange((current) => ({
-                ...current,
-                backgroundPosition: { ...current.backgroundPosition, y: Number(event.target.value) }
-              }))}
-            />
-          </label>
+          {(["x", "y"] as const).map(axis => (
+            <label key={axis}>
+              <span><UiText text={axis === "x" ? "水平焦点 " : "垂直焦点 "} />{presentation.backgroundPosition[axis]}%</span>
+              <input type="range" min="0" max="100" value={presentation.backgroundPosition[axis]}
+                onChange={event => {
+                  const value = Number(event.target.value);
+                  onPresentationChange(current => ({
+                    ...current, backgroundPosition: { ...current.backgroundPosition, [axis]: value }
+                  }));
+                }}
+              />
+            </label>
+          ))}
           <label>
             <span><UiText text={"文字面板不透明度 "} />{presentation.panelOpacity}%</span>
             <UiElement as="input" uiAttributes={["aria-label"]}
@@ -126,24 +119,18 @@ export function ShareGalleryVisualPanel({
         </div>
         <div className="field full share-composition-controls">
           <span><UiText text={"排版与构图"} /></span>
-          <label>
-            <span><UiText text={"字体风格"} /></span>
-            <UiElement as="select" uiAttributes={["aria-label"]} aria-label="字体风格" value={presentation.typography} onChange={(event) => onPresentationChange((current) => ({ ...current, typography: event.target.value as SharePresentation["typography"] }))}>
-              {shareTypographyOptions.map((option) => <option value={option.id} key={option.id}><UiText text={option.label} /></option>)}
-            </UiElement>
-          </label>
-          <label>
-            <span><UiText text={"内容密度"} /></span>
-            <UiElement as="select" uiAttributes={["aria-label"]} aria-label="内容密度" value={presentation.density} onChange={(event) => onPresentationChange((current) => ({ ...current, density: event.target.value as SharePresentation["density"] }))}>
-              {shareDensityOptions.map((option) => <option value={option.id} key={option.id}><UiText text={option.label} /></option>)}
-            </UiElement>
-          </label>
-          <label>
-            <span><UiText text={"图片构图"} /></span>
-            <UiElement as="select" uiAttributes={["aria-label"]} aria-label="图片构图" value={presentation.imageFit} onChange={(event) => onPresentationChange((current) => ({ ...current, imageFit: event.target.value as SharePresentation["imageFit"] }))}>
-              {shareImageFitOptions.map((option) => <option value={option.id} key={option.id}><UiText text={option.label} /></option>)}
-            </UiElement>
-          </label>
+          {compositionOptions.map(({ field, label, options }) => (
+            <label key={field}>
+              <span><UiText text={label} /></span>
+              <UiElement as="select" uiAttributes={["aria-label"]} aria-label={label} value={presentation[field]}
+                onChange={event => {
+                  const value = event.target.value as SharePresentation[typeof field];
+                  onPresentationChange(current => ({ ...current, [field]: value }));
+                }}>
+                {options.map(option => <option value={option.id} key={option.id}><UiText text={option.label} /></option>)}
+              </UiElement>
+            </label>
+          ))}
         </div>
         </div></details>
         <details className="full share-visual-details"><summary><UiText text="自定义背景与封面" /></summary><div className="form-grid">

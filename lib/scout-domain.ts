@@ -8,8 +8,11 @@ export function normalizeScoutQuery(input: unknown): ScoutQuery {
   if (query.keyword.length > 500) throw new Error("查询关键词过长。");
   return query;
 }
-export const scoutSearchText = (query: ScoutQuery) => query.keyword;
-export const scoutMoneyInput = (minor: string | null) => minor === null ? "" : String(BigInt(minor) / 100n) + "." + (BigInt(minor) % 100n).toString().padStart(2, "0");
+export function scoutMoneyInput(minor: string | null) {
+  if (minor === null) return "";
+  const amount = BigInt(minor);
+  return String(amount / 100n) + "." + String(amount % 100n).padStart(2, "0");
+}
 export function scoutLinks(query: ScoutQuery) {
   const keyword = query.keyword.trim();
   return [

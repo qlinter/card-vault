@@ -1,18 +1,34 @@
-import { NextResponse } from "next/server";
+import sharp from "sharp";
+import { after, NextResponse } from "next/server";
 import { maxStoredImageBytes } from "@/lib/card-image-limits.js";
 import { accountStatus } from "@/lib/account-server";
-import { generateStudioImage, studioInventory, singleStudioStatus, readStudioPreview, reviewStudioImage, uploadStudioPreview } from "@/lib/studio-images";
+import { cancelWaitingJob, enqueueStudioImage, manageStudioJobs, runStudioQueue } from "@/lib/studio-worker";
+import { StudioConflictError, studioInventory, singleStudioStatus, readStudioPreview, reviewStudioImage, uploadStudioPreview } from "@/lib/studio-images";
 
 export async function GET(request: Request) {
   if (!(await accountStatus()).authenticated) return new Response(null, { status: 403 });
   const params = new URL(request.url).searchParams;
   const image = params.get("image");
   if (image) {
-    const bytes = await readStudioPreview(image, params.has("candidate"));
+    const bytes = await readStudioPreview(image, params.has("candidate"), params.get("candidate") ?? params.get("v"));
     return bytes ? new Response(new Uint8Array(bytes), { headers: { "Content-Type": "image/png", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } }) : new Response(null, { status: 404 });
   }
   const id = params.get("id");
-  const status = id ? await singleStudioStatus(id) : await studioInventory();
+  if (id && params.get("download")==="jpg") {
+    const info = await singleStudioStatus(id);
+    const bytes = info?.ready && await readStudioPreview(info.version,false,params.get("v") ?? info.assetVersion);
+    if (!bytes) return new Response(null,{status:404});
+    const jpg = await sharp(bytes).flatten({background:"#fff"}).jpeg({quality:96,chromaSubsampling:"4:4:4"}).toBuffer();
+    return new Response(new Uint8Array(jpg),{headers:{
+      "Content-Type":"image/jpeg","Cache-Control":"private, no-store",
+      "Content-Disposition":"attachment; filename=\"Card-Vault-"+info.version.slice(0,12)+".jpg\""
+    }});
+  }
+  if (params.get("batch")==="1") {
+    const { batch } = await studioInventory(undefined,true);
+    return NextResponse.json(batch, { headers: { "Cache-Control": "no-store" } });
+  }
+  const status = id ? await singleStudioStatus(id) : {...await studioInventory(), versions:undefined};
   return NextResponse.json(status, { headers: { "Cache-Control": "no-store" } });
 }
 export async function POST(request: Request) {
@@ -34,19 +50,30 @@ export async function POST(request: Request) {
   }
   const body = await request.json().catch(() => null);
   const id = body?.id;
-  if (typeof id !== "string" || !id || id.length > 128) return new Response(null, { status: 400 });
   try {
+    if (body?.action==="cancel") {
+      if (typeof body.token!=="string" || !body.token || body.token.length>128) return new Response(null,{status:400});
+      return cancelWaitingJob(body.token) ? NextResponse.json({ok:true}) : NextResponse.json({error:"changed"},{status:409});
+    }
+    if (["missing","selected","pause","resume","clear"].includes(body?.action)) {
+      if (body.action==="missing" && body.ids!==undefined) return new Response(null,{status:400});
+      if (!await manageStudioJobs(body.action,body.revision,body.ids)) return NextResponse.json({error:"changed"},{status:409});
+      if (body.action==="missing" || body.action==="selected" || body.action==="resume") after(runStudioQueue);
+      return NextResponse.json({ok:true});
+    }
+    if (typeof id !== "string" || !id || id.length > 128) return new Response(null, { status: 400 });
     switch (body.action) {
-      case undefined: await generateStudioImage(id); break;
-      case "redo":
-        if (!body.version || typeof body.version !== "string") return new Response(null, { status: 400 });
-        await generateStudioImage(id, body.version); break;
+      case undefined: case "redo":
+        if (typeof body.version !== "string" || !body.version) return new Response(null, {status:400});
+        if (await enqueueStudioImage(id, body.version, body.action==="redo")) after(runStudioQueue);
+        break;
       case "adopt": case "discard":
-        await reviewStudioImage(id, body.version, body.candidate, body.action === "adopt"); break;
+        await reviewStudioImage(id, body.version, body.candidate, body.action === "adopt", body.assetVersion); break;
       default: return new Response(null, { status: 400 });
     }
     return NextResponse.json({ ok: true });
   } catch (error) {
+    if (error instanceof StudioConflictError) return NextResponse.json({error:error.message},{status:409});
     const message = error instanceof Error ? error.message : "";
     return NextResponse.json({ error: /^[\u3400-\u9fff]|^OpenAI/.test(message) ? message : "图片生成失败，请检查网络和原图后重试。" }, { status: 502 });
   }

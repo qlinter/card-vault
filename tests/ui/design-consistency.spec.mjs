@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { withUiDatabase } from "./database-fixture.mjs";
 
 const routes = ["/", "/cards/new", "/cards/ui-card-1", "/cards/ui-card-1/edit", "/portfolio", "/portfolio?tab=trends", "/portfolio?tab=structure", "/portfolio?tab=details", "/portfolio/recap", "/showcase", "/showcase/cards/ui-card-1", "/shares", "/shares/new", "/settings", "/settings/data", "/settings/guide", "/settings/finance-rules", "/collection"];
 const family = 'Arial, "Microsoft YaHei", sans-serif';
@@ -45,6 +46,87 @@ test("page and section headings retain their hierarchy in all application themes
       const headings = await page.locator(".settings-section h2,.management-section h2,.recap-panel h2").evaluateAll(elements => elements.filter(element => element.getClientRects().length).map(element => ({ size: getComputedStyle(element).fontSize, weight: getComputedStyle(element).fontWeight })));
       for (const heading of headings) expect(heading, route).toEqual({ size: "18px", weight: "600" });
     }
+  }
+});
+
+test("collection count, valuation and coverage share a center line", async ({ page }) => {
+  await page.goto("/", { waitUntil: "networkidle" });
+  const summary = page.locator(".collection-summary");
+  const toggle = summary.locator(".valuation-visibility-toggle");
+  for (const masked of [false, true]) {
+    if (masked) await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-pressed", String(masked));
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 850 });
+      const centers = await summary.locator("h1 span, .valuation-summary-label strong, .valuation-total-item, .valuation-coverage")
+        .evaluateAll(nodes => nodes.map(node => {
+          const box = node.getBoundingClientRect();
+          return box.y + box.height / 2;
+        }));
+      expect(centers).toHaveLength(4);
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(1);
+    }
+  }
+});
+
+test("collection controls align and compact English pages keep actions inside the window", async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "card_vault_ui_locale", value: "en", url: baseURL }]);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/", { waitUntil: "networkidle" });
+  const form = page.locator(".home-filter-form");
+  const boxes = await form.locator(":scope > .filters > *, .filter-details > summary").evaluateAll(
+    items => items.map(item => item.getBoundingClientRect().toJSON())
+  );
+  expect(boxes).toHaveLength(4);
+  for (let i = 1; i < boxes.length; i++) {
+    expect(Math.abs(boxes[i].top - boxes[0].top)).toBeLessThan(1);
+    expect(boxes[i].left).toBeGreaterThanOrEqual(boxes[i - 1].right);
+  }
+  await expect(page.locator(".card-thumb img").first()).toHaveCSS("object-fit", "contain");
+  await form.locator(".filter-details > summary").click();
+  await expect(form.locator(".filter-details-grid")).toBeVisible();
+
+  for (const route of ["/", "/portfolio/recap", "/shares/ui-share-1/preview", "/shares/ui-share-1/export"]) {
+    if (route !== "/") await page.goto(route, { waitUntil: "networkidle" });
+    for (const width of [320, 390, 641, 861]) {
+      await page.setViewportSize({ width, height: 860 });
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: route }).toBeLessThanOrEqual(width);
+      const outside = await page.locator(".nav-links a, .recap-representatives button, .title-actions > *, .filter-actions .btn")
+        .evaluateAll(elements => elements.filter(el => {
+          const rect = el.getBoundingClientRect();
+          return rect.width && (rect.left < 0 || rect.right > innerWidth);
+        }).map(el => el.textContent));
+      expect(outside, route + " at " + width).toEqual([]);
+    }
+  }
+});
+
+test("quarter-turn thumbnails fit both collection layouts without touching adjacent text", async ({ page }) => {
+  const id = "thumb-rotation";
+  withUiDatabase(db => {
+    db.prepare("INSERT INTO Card(id,playerName,cardTitle,sport) VALUES(?,?,?,'Basketball')")
+      .run(id, "RotationFixture", "Long title on several lines to exercise compact list rows");
+    db.prepare("INSERT INTO CardImage(id,cardId,path,rotation) VALUES(?,?,?,90)").run(id, id, "/media/ui-card-1.webp");
+  });
+  try {
+    await page.goto("/?q=RotationFixture", { waitUntil: "networkidle" });
+    const image = page.locator(".card-thumb img").first();
+    await expect(image).toHaveClass(/quarter-turn/);
+    await expect(image).toHaveCSS("object-fit", "contain");
+    for (const layout of ["卡牌视图", "列表视图"]) {
+      await page.getByRole("button", { name: layout, exact: true }).click();
+      for (const width of [320, 861, 1440]) {
+        await page.setViewportSize({ width, height: 850 });
+        const delta = await image.evaluate(img => {
+          const frame = img.closest(".card-thumb").getBoundingClientRect();
+          const photo = img.getBoundingClientRect();
+          return Math.max(...["left", "right", "top", "bottom"].map(key => Math.abs(frame[key] - photo[key])));
+        });
+        expect(delta, layout + " at " + width).toBeLessThan(1);
+      }
+    }
+  } finally {
+    withUiDatabase(db => db.prepare("DELETE FROM Card WHERE id=?").run(id));
   }
 });
 

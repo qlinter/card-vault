@@ -81,12 +81,20 @@ async function main() {
     await page.goto(`${base}/showcase`, { waitUntil: "networkidle" });
     const subjectWidth = await page.locator(".showcase-group-row .showcase-chip").first().evaluate(element => element.getBoundingClientRect().width);
     assert.ok(subjectWidth <= 140, `subject selector should stay compact at desktop width, got ${subjectWidth}px`);
-    const selectedSubjectStyle = await page.locator(".showcase-chip.active").evaluate(element => ({
-      background: getComputedStyle(element).backgroundColor,
-      border: getComputedStyle(element).borderTopColor,
-      shadow: getComputedStyle(element).boxShadow
-    }));
-    assert.deepEqual(selectedSubjectStyle, { background: "rgba(0, 0, 0, 0)", border: "rgba(0, 0, 0, 0)", shadow: "none" }, "selected subject only deepens the text");
+    const selectedSubjectStyle = await page.locator(".showcase-chip.active").evaluate(element => {
+      const reference = document.createElement("span");
+      reference.style.cssText = "background:var(--selection);color:var(--teal)";
+      element.append(reference);
+      const active = getComputedStyle(element), expected = getComputedStyle(reference);
+      const style = {
+        selected: active.backgroundColor === expected.backgroundColor && active.color === expected.color,
+        weight: active.fontWeight, border: active.borderTopColor, shadow: active.boxShadow
+      };
+      reference.remove();
+      return style;
+    });
+    assert.deepEqual(selectedSubjectStyle, { selected: true, weight: "600", border: "rgba(0, 0, 0, 0)", shadow: "none" },
+      "selected subject uses the theme highlight without an extra frame");
     assert.match(await page.locator(".showcase-card-stage img").first().getAttribute("src"), /^\/thumbnails\//, "wall loads a compact image");
     const withoutJavaScript = await browser.newPage({ javaScriptEnabled: false, viewport: { width: 1440, height: 1000 } });
     await withoutJavaScript.context().addCookies(testAccountCookies(base));

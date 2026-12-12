@@ -5,7 +5,7 @@ const { DatabaseSync } = require("node:sqlite");
 const sharp = require("sharp");
 const { verifyCardWriteSafety } = require("./test-card-write-safety");
 const {
-  decodeHtmlAttribute,
+  appendActionFields,
   fetchPage,
   fileDatabaseUrl,
   findAvailablePort,
@@ -15,48 +15,6 @@ const {
   stopServer,
   waitForServer
 } = require("./test-http-flow-utils");
-
-function cardFormHtml(html) {
-  const fieldIndex = html.indexOf('name="playerName"');
-  const formStart = html.lastIndexOf("<form", fieldIndex);
-  const formEnd = html.indexOf("</form>", fieldIndex);
-  if (fieldIndex < 0 || formStart < 0 || formEnd < 0) {
-    throw new Error("Card page does not contain the expected card form.");
-  }
-  return html.slice(formStart, formEnd + 7);
-}
-
-function appendServerActionFields(formData, html) {
-  const form = cardFormHtml(html);
-  const fields = [...form.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g)];
-  if (fields.length === 0) {
-    throw new Error("Card form does not contain a Server Action reference.");
-  }
-  for (const match of fields) {
-    formData.append(match[1], decodeHtmlAttribute(match[2]));
-  }
-  const editVersion = form.match(/name="editVersion" value="([^"]*)"/);
-  if (editVersion) formData.set("editVersion", decodeHtmlAttribute(editVersion[1]));
-}
-
-function appendActionFieldsForMarker(formData, html, marker) {
-  const markerIndex = html.indexOf(marker);
-  const formStart = html.lastIndexOf("<form", markerIndex);
-  const formEnd = html.indexOf("</form>", markerIndex);
-  if (markerIndex < 0 || formStart < 0 || formEnd < 0) {
-    throw new Error(`Page does not contain the expected action form: ${marker}`);
-  }
-  const form = html.slice(formStart, formEnd + 7);
-  const fields = [...form.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g)];
-  if (fields.length === 0) {
-    throw new Error(`Action form does not contain a Server Action reference: ${marker}`);
-  }
-  for (const match of fields) {
-    formData.append(match[1], decodeHtmlAttribute(match[2]));
-  }
-  const editVersion = form.match(/name="editVersion" value="([^"]*)"/);
-  if (editVersion) formData.set("editVersion", decodeHtmlAttribute(editVersion[1]));
-}
 
 function appendCardFields(formData, values) {
   const fields = {
@@ -355,7 +313,7 @@ async function main() {
     }
 
     const createForm = new FormData();
-    appendServerActionFields(createForm, draftPage);
+    appendActionFields(createForm, draftPage);
     createForm.append("draftId", draftPayload.id);
     createForm.set("draftVersion", (await textDraftResponse.json()).version);
     createForm.append("queueItemId", readyQueueItem.id);
@@ -492,7 +450,7 @@ async function main() {
       throw new Error("Card edit page is missing the card-subject label or image rotation state.");
     }
     const editForm = new FormData();
-    appendServerActionFields(editForm, editPage);
+    appendActionFields(editForm, editPage);
     appendCardFields(editForm, {
       playerName: "E2E Updated Player",
       cardTitle: "E2E Updated Card",
@@ -563,7 +521,7 @@ async function main() {
     }
 
     const valuationForm = new FormData();
-    appendActionFieldsForMarker(valuationForm, detailPage, "保存估值");
+    appendActionFields(valuationForm, detailPage, "保存估值");
     valuationForm.append("amount", "210.50");
     valuationForm.append("currency", "CNY");
     valuationForm.append("valuedAt", "2026-08-11");
@@ -583,7 +541,7 @@ async function main() {
 
     const historyDetailPage = await fetchPage(baseUrl, `/cards/${cardId}?success=history-added`);
     const correctionForm = new FormData();
-    appendActionFieldsForMarker(correctionForm, historyDetailPage, 'name="notes">History action regression test.');
+    appendActionFields(correctionForm, historyDetailPage, 'name="notes">History action regression test.');
     correctionForm.append("amount", "220.75");
     correctionForm.append("currency", "CNY");
     correctionForm.append("valuedAt", "2026-08-11");
@@ -603,7 +561,7 @@ async function main() {
 
     const correctedDetailPage = await fetchPage(baseUrl, `/cards/${cardId}?success=history-updated`);
     const deleteForm = new FormData();
-    appendActionFieldsForMarker(deleteForm, correctedDetailPage, "删除这条记录");
+    appendActionFields(deleteForm, correctedDetailPage, "删除这条记录");
     const deleteResponse = await fetch(`${baseUrl}/cards/${cardId}`, { method: "POST", body: deleteForm, redirect: "manual" });
     const deleteLocation = deleteResponse.headers.get("location") || "";
     if (deleteResponse.status !== 303 || deleteLocation !== `/cards/${cardId}?success=history-deleted#financial-history`) {
@@ -664,7 +622,7 @@ async function main() {
       throw new Error("Card edit page does not carry the preserved home filter query.");
     }
     const filteredEditForm = new FormData();
-    appendServerActionFields(filteredEditForm, filteredEditPage);
+    appendActionFields(filteredEditForm, filteredEditPage);
     appendCardFields(filteredEditForm, {
       playerName: "E2E Filtered Player",
       cardTitle: "E2E Filtered Card",
@@ -690,7 +648,7 @@ async function main() {
       throw new Error("Filtered financial history test could not find a valuation record.");
     }
     const filteredHistoryEditForm = new FormData();
-    appendActionFieldsForMarker(filteredHistoryEditForm, filteredEditedDetailPage, `value="valuation-${filteredValuation.id}"`);
+    appendActionFields(filteredHistoryEditForm, filteredEditedDetailPage, `value="valuation-${filteredValuation.id}"`);
     filteredHistoryEditForm.append("amount", "190.25");
     filteredHistoryEditForm.append("currency", "CNY");
     filteredHistoryEditForm.append("valuedAt", "2026-08-10");
@@ -718,7 +676,7 @@ async function main() {
     }
 
     const saleForm = new FormData();
-    appendActionFieldsForMarker(saleForm, filteredHistoryEditedDetailPage, "保存交易");
+    appendActionFields(saleForm, filteredHistoryEditedDetailPage, "保存交易");
     saleForm.append("kind", "sale");
     saleForm.append("amount", "300");
     saleForm.append("currency", "CNY");
@@ -741,7 +699,7 @@ async function main() {
 
     const soldDetailPage = await fetchPage(baseUrl, saleLocation);
     const saleExpenseForm = new FormData();
-    appendActionFieldsForMarker(saleExpenseForm, soldDetailPage, "保存费用");
+    appendActionFields(saleExpenseForm, soldDetailPage, "保存费用");
     saleExpenseForm.append("kind", "marketplace_fee");
     saleExpenseForm.append("context", "sale");
     saleExpenseForm.append("amount", "10");
@@ -760,7 +718,7 @@ async function main() {
 
     const expenseDetailPage = await fetchPage(baseUrl, expenseLocation);
     const repurchaseForm = new FormData();
-    appendActionFieldsForMarker(repurchaseForm, expenseDetailPage, "保存交易");
+    appendActionFields(repurchaseForm, expenseDetailPage, "保存交易");
     repurchaseForm.append("kind", "purchase");
     repurchaseForm.append("amount", "120");
     repurchaseForm.append("currency", "CNY");
@@ -865,7 +823,8 @@ async function main() {
   }
 }
 
-main().catch((error) => {
+module.exports = { appendCardFields, appendServerActionFields: appendActionFields };
+if (require.main === module) main().catch((error) => {
   console.error(error instanceof Error ? error.message : error);
   process.exitCode = 1;
 });

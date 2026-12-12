@@ -4,10 +4,10 @@ import { portfolioMoneyAmount as moneyAmount, roundPortfolioValue as money } fro
 import { assessPortfolioCardQuality, portfolioQualityMetrics } from "./portfolio-quality.ts";
 import {
   allocationBreakdown,
-  concentrationDimension,
+  comparePortfolioGroups,
+  portfolioConcentration,
   createPortfolioCardFacts,
-  monthlyActivitySeries,
-  monthlySeries,
+  monthlyPortfolioSeries,
   topPositions,
   type PortfolioCardFacts
 } from "./portfolio-analysis-statistics.ts";
@@ -45,7 +45,7 @@ function groupCards(
     }
     groups.set(name, current);
   }
-  return [...groups.values()].sort((left, right) => right.count - left.count || (right.values.CNY ?? 0) - (left.values.CNY ?? 0) || (right.values.USD ?? 0) - (left.values.USD ?? 0) || left.name.localeCompare(right.name));
+  return [...groups.values()].sort(comparePortfolioGroups);
 }
 
 export function buildPortfolioSnapshot(cards: PortfolioCardRecord[], scope: PortfolioScope = { isFiltered: false, criteria: [] }, asOf = new Date(), options: { allGroups?: boolean; cardFacts?: PortfolioCardFacts } = {}): PortfolioSnapshot {
@@ -128,7 +128,7 @@ export function buildPortfolioSnapshot(cards: PortfolioCardRecord[], scope: Port
     byPatchType: allocationBreakdown(cards, (card) => card.patchType ?? "", cardFacts),
     byTag: allocationBreakdown(cards, (card) => (card.tags ?? "").split(",")[0] ?? "", cardFacts)
   };
-  const concentration = { player: concentrationDimension(allocation.byPlayer), sport: concentrationDimension(allocation.bySport), team: concentrationDimension(allocation.byTeam), brand: concentrationDimension(allocation.byBrand), productLine: concentrationDimension(allocation.byProductLine) };
+  const concentration = portfolioConcentration(allocation);
   const imageCount = cards.reduce((sum, card) => sum + (card.imageCount ?? 0), 0);
   const imageCoverageCount = cards.filter((card) => (card.imageCount ?? 0) > 0).length;
   const publicDescriptionCoverageCount = cards.filter((card) => Boolean(card.publicDescription?.trim())).length;
@@ -146,13 +146,12 @@ export function buildPortfolioSnapshot(cards: PortfolioCardRecord[], scope: Port
     priority: metric.priority,
     count: qualityAssessments.filter((item) => item.issueTypes.includes(metric.type)).length
   })).filter((item) => item.count > 0) as PortfolioAttentionItem[];
-  const activitySeries = monthlyActivitySeries(cards);
   return {
     cardCount: cards.length, activeCount: activeCards.length, soldCount: cards.filter((card) => card.collectionStatus === "sold").length, pendingGradingCount: cards.filter((card) => card.collectionStatus === "pending_grading").length, playerCount: new Set(cards.map((card) => card.playerName.trim()).filter(Boolean)).size, scope,
     financials: { currencies, transactionCoverageCount: cards.filter((card) => card.transactions.length > 0).length, expenseCoverageCount: cards.filter((card) => card.expenses.length > 0).length, valuationCoverageCount, valuationEligibleCount: activeCards.length, freshValuationCount, staleValuationCount, latestValuationAt: sortedDates.at(-1)?.toISOString() ?? null, oldestLatestValuationAt: sortedDates[0]?.toISOString() ?? null, valuationSources: [...sourceCounts.entries()].map(([name, count]) => ({ name, count })).sort((left, right) => right.count - left.count || left.name.localeCompare(right.name)) },
     quality: { gradedCount: activeCards.filter((card) => Boolean(card.gradingCompany?.trim() || card.grade?.trim())).length, rookieCount: activeCards.filter((card) => card.isRookie).length, autographCount: activeCards.filter((card) => card.isAutograph).length, patchCount: activeCards.filter((card) => card.isPatch).length, serialNumberedCount: activeCards.filter((card) => card.isSerialNumbered).length, gradingCompanies: allocation.byGradingCompany, grades: allocation.byGrade, autoTypes: allocationBreakdown(activeCards.filter((card) => card.isAutograph), (card) => card.autoType ?? "", cardFacts), patchTypes: allocationBreakdown(activeCards.filter((card) => card.isPatch), (card) => card.patchType ?? "", cardFacts) },
     sports: groupCards(cards, (card) => card.sport, cardFacts).slice(0, options.allGroups ? undefined : 10), players: groupCards(cards, (card) => card.playerName, cardFacts).slice(0, options.allGroups ? undefined : 12), statuses: groupCards(cards, (card) => card.collectionStatus, cardFacts).sort((a, b) => compareCollectionStatuses(a.name, b.name)), allocation, concentration,
     coverage: { imageCount, imageCoverageCount, publicDescriptionCoverageCount, coreFieldCompletenessAverage: cards.length > 0 ? money(cards.reduce((sum, card) => sum + (card.playerName && card.sport && card.cardTitle ? 100 : 66.67), 0) / cards.length) : 0, incompleteCardCount },
-    timeSeries: { purchases: monthlySeries(cards, "purchase"), sales: monthlySeries(cards, "sale"), expenses: monthlySeries(cards, "expense"), valuations: monthlySeries(cards, "valuation") }, activitySeries, attentionItems, topPositions: topPositions(activeCards, asOf, cardFacts)
+    ...monthlyPortfolioSeries(cards), attentionItems, topPositions: topPositions(activeCards, asOf, cardFacts)
   };
 }

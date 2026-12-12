@@ -1,5 +1,7 @@
 const fs = require("node:fs");
 const net = require("node:net");
+const { randomInt } = require("node:crypto");
+const { once } = require("node:events");
 const path = require("node:path");
 const { execFileSync, spawn } = require("node:child_process");
 const { accountTestEnvironment, authenticateTestServer } = require("./test-account-helpers");
@@ -12,12 +14,25 @@ function fileDatabaseUrl(filePath) {
   return `file:${filePath.replace(/\\/g, "/")}`;
 }
 
-function findAvailablePort(startPort) {
-  return new Promise((resolve) => {
-    const server = net.createServer();
-    server.once("error", () => resolve(findAvailablePort(startPort + 1)));
-    server.listen({ host: "127.0.0.1", port: startPort }, () => server.close(() => resolve(startPort)));
-  });
+// OS-assigned ports can land on Fetch's restricted list on Windows.
+async function listenTestServer(server, startPort) {
+  for (let attempt = 0; ; attempt++) {
+    const port = startPort ? startPort + attempt : randomInt(20000, 45000);
+    try {
+      server.listen(port, "127.0.0.1");
+      await once(server, "listening");
+      return port;
+    } catch (error) {
+      if (attempt >= 32 || !["EADDRINUSE", "EACCES"].includes(error.code)) throw error;
+    }
+  }
+}
+
+async function findAvailablePort(startPort) {
+  const server = net.createServer();
+  const port = await listenTestServer(server, startPort);
+  await new Promise(resolve => server.close(resolve));
+  return port;
 }
 
 function initializeTestDatabase(env) {
@@ -79,6 +94,21 @@ function decodeHtmlAttribute(value = "") {
   return value.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&amp;/g, "&");
 }
 
+// Bind both the Server Action reference and the optimistic version to the same form.
+function appendActionFields(formData, html, marker = 'name="playerName"') {
+  const form = html.match(/<form\b[\s\S]*?<\/form>/g)?.find(candidate => candidate.includes(marker));
+  if (!form) throw new Error('Missing action form: ' + marker);
+  const fields = form.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g);
+  let found = false;
+  for (const [, name, value] of fields) {
+    found = true;
+    formData.append(name, decodeHtmlAttribute(value));
+  }
+  if (!found) throw new Error('Missing Server Action reference: ' + marker);
+  const version = form.match(/name="editVersion" value="([^"]*)"/);
+  if (version) formData.set("editVersion", decodeHtmlAttribute(version[1]));
+}
+
 function stopServer(serverProcess) {
   if (!serverProcess || serverProcess.killed) return;
   try {
@@ -111,11 +141,12 @@ async function removeTempRoot(tempRoot) {
 }
 
 module.exports = {
-  decodeHtmlAttribute,
+  appendActionFields,
   fetchPage,
   fetchTestServer,
   fileDatabaseUrl,
   findAvailablePort,
+  listenTestServer,
   initializeTestDatabase,
   removeTempRoot,
   startTestServer,

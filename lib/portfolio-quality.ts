@@ -77,6 +77,12 @@ export function assessPortfolioCardQuality(
   };
 }
 
+const severityRank = { high: 0, medium: 1, low: 2 };
+export function compareQualityCards(a: PortfolioQualityCard, b: PortfolioQualityCard) {
+  return severityRank[a.severity] - severityRank[b.severity]
+    || b.issues.length - a.issues.length || a.playerName.localeCompare(b.playerName);
+}
+
 export function buildPortfolioQualityCards(
   cards: PortfolioQualityRecord[],
   asOf = new Date()
@@ -91,10 +97,5 @@ export function buildPortfolioQualityCards(
 
   return qualityCards
     .filter((card): card is PortfolioQualityCard => card !== null)
-    .sort((left, right) => {
-      const rank = { high: 0, medium: 1, low: 2 } as const;
-      return rank[left.severity] - rank[right.severity]
-        || right.issues.length - left.issues.length
-        || left.playerName.localeCompare(right.playerName);
-    });
+    .sort(compareQualityCards);
 }

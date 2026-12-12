@@ -1,7 +1,8 @@
 .account-gateway { min-height: 100dvh; display: grid; place-items: center; padding: 4.5rem 0 2rem; }
 .account-gateway-tools { position: absolute; top: 1.25rem; right: 3vw; }
 .account-card { width: min(100%, 420px); padding: 2rem; }
-.account-brand { color: var(--muted); font-size: var(--text-sm); font-weight: var(--weight-semibold); letter-spacing: .06em; }
+.account-brand { color: var(--ink); font-size: var(--text-md); letter-spacing: .06em; }
+.account-card { box-shadow: var(--shadow); }
 .account-card h1 { font-size: var(--text-2xl); font-weight: var(--weight-semibold); line-height: var(--leading-heading); margin: .5rem 0 1.5rem; }
 .account-form fieldset { display: grid; gap: 1rem; border: 0; padding: 0; margin: 0; min-width: 0; }
 .account-field { display: grid; gap: .4rem; font-size: var(--text-sm); font-weight: var(--weight-medium); color: var(--slate); }

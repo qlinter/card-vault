@@ -14,7 +14,7 @@ type DesktopDataHealth = {
   missingFiles: DesktopMediaFile[];
   orphanFiles: DesktopMediaFile[];
   issues: string[];
-  studio?: { ready: number; missing: StudioHealthCard[]; review: StudioHealthCard[]; damaged: StudioHealthCard[]; historical: string[] };
+  studio?: { ready: number; missing: StudioHealthCard[]; review: StudioHealthCard[]; damaged: StudioHealthCard[]; failures: StudioHealthCard[]; stale: StudioHealthCard[]; historical: string[] };
 };
 
 type DesktopStorageProgress = {

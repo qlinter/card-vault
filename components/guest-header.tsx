@@ -1,5 +1,6 @@
 "use client";
 
+import { VaultMark } from "./workspace-icon";
 import Link from "next/link";
 import { useState } from "react";
 import { accountErrorMessage, changeGuestSession } from "@/lib/account-client";
@@ -13,7 +14,7 @@ export function GuestHeader() {
   return <header className="topbar">
     <div className="container topbar-inner guest-topbar">
       <div className="guest-identity">
-        <Link href="/showcase" className="brand">Card Vault</Link>
+        <Link href="/showcase" className="brand"><VaultMark />Card Vault</Link>
         <span className="guest-mode-label">{english ? "Guest browsing" : "访客浏览"}</span>
       </div>
       <div className="header-utilities">

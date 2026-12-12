@@ -17,6 +17,25 @@ function testConfig(t) {
   return { configPath, manager: createAiConfigManager(configPath, cryptoAdapter) };
 }
 
+test("each built-in service keeps its runtime names and private key across image-only saves", t => {
+  const { manager } = testConfig(t);
+  const providers = ["openai", "minimax", "deepseek"];
+  for (const provider of providers) {
+    manager.save({ [provider]: { endpoint: "https://" + provider + ".example/v1", apiKey: "fixture-" + provider, model: provider + "-model" } });
+  }
+  const visible = manager.save({ studio: { model: "studio-model", apiKey: "fixture-studio" } });
+  const env = manager.getRuntimeEnv();
+  for (const provider of providers) {
+    const name = provider.toUpperCase();
+    assert.equal(env[name + "_API_ENDPOINT"], "https://" + provider + ".example/v1");
+    assert.equal(env[name + "_MODEL"], provider + "-model");
+    assert.equal(env[name + "_API_KEY"], "fixture-" + provider);
+    assert.equal(visible[provider].hasApiKey, true);
+  }
+  assert.equal(env.CARD_VAULT_STUDIO_API_KEY, "fixture-studio");
+  assert.doesNotMatch(JSON.stringify(visible), /fixture-/);
+});
+
 test("encrypted version-5 Azure settings migrate to a custom profile and remain encrypted on save", t => {
   const { configPath, manager } = testConfig(t);
   fs.writeFileSync(configPath, JSON.stringify({ version: 5, provider: "azure", azure: { endpoint: "https://resource.openai.azure.com", deployment: "vision", apiKeyEncrypted: Buffer.from("encrypted:legacy-key").toString("base64") }, minimax: { model: "MiniMax-VL-01" }, deepseek: { model: "deepseek-flash" } }));
@@ -204,14 +223,24 @@ test("unreadable legacy Azure credentials migrate without losing their original 
 test("studio inherits by default and preserves encrypted independent credentials across provider switches", t => {
   const { configPath, manager } = testConfig(t);
   const old = manager.save({ openai: { apiKey: "fixture-chat" } });
-  assert.deepEqual(old.studio, { keySource: "openai", model: "gpt-image-2", hasApiKey: false });
+  assert.deepEqual(old.studio, { provider:"openai",style:"classic",album:"ivory",archive:"navy",automatic:true,
+    minimaxKeySource:"minimax",minimaxModel:"MiniMax-H3-Image",hasMinimaxApiKey:false, keySource: "openai", model: "gpt-image-2", hasApiKey: false });
   manager.save({ studio: { keySource: "independent", model: "fixture-image", apiKey: "fixture-studio" } });
   const changed = manager.save({ provider: "deepseek", openai: { model: "other-chat" } });
-  assert.deepEqual(changed.studio, { keySource: "independent", model: "fixture-image", hasApiKey: true });
+  assert.deepEqual(changed.studio, { ...old.studio, keySource: "independent", model: "fixture-image", hasApiKey: true });
   assert.equal(manager.getRuntimeEnv().CARD_VAULT_STUDIO_API_KEY, "fixture-studio");
   assert.equal(manager.getRuntimeEnv().OPENAI_API_KEY, "fixture-chat");
   assert.ok(!fs.readFileSync(configPath, "utf8").includes("fixture-studio"));
   assert.ok(!JSON.stringify(changed).includes("fixture-studio"));
+  const mini=manager.save({studio:{provider:"minimax",minimaxKeySource:"independent",minimaxApiKey:"fixture-mini-image",style:"archive",archive:"wine",automatic:false}});
+  assert.equal(mini.studio.hasMinimaxApiKey,true);
+  assert.equal(mini.studio.automatic,false);
+  assert.equal(mini.studio.archive,"wine");
+  assert.equal(manager.getRuntimeEnv().CARD_VAULT_STUDIO_MINIMAX_KEY,"fixture-mini-image");
+  assert.ok(!fs.readFileSync(configPath,"utf8").includes("fixture-mini-image"));
+  assert.ok(!JSON.stringify(mini).includes("fixture-mini-image"));
+  manager.save({studio:{provider:"openai"}});
+  assert.equal(manager.getRuntimeEnv().CARD_VAULT_STUDIO_API_KEY,"fixture-studio");
   assert.equal(manager.save({ studio: { apiKey: "" } }).studio.hasApiKey, false);
   assert.equal(manager.getRuntimeEnv().OPENAI_API_KEY, "fixture-chat");
 });

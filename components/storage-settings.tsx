@@ -38,7 +38,9 @@ function StudioHealth({ studio }: { studio: NonNullable<DataHealth["studio"]> })
   const groups = [
     { label: "待生成", cards: studio.missing },
     { label: "待确认", cards: studio.review },
-    { label: "损坏", cards: studio.damaged }
+    { label: "损坏", cards: studio.damaged },
+    { label: "失败记录", cards: studio.failures ?? [] },
+    { label: "失效任务", cards: studio.stale ?? [] }
   ];
   return <details>
     <summary>
@@ -48,9 +50,9 @@ function StudioHealth({ studio }: { studio: NonNullable<DataHealth["studio"]> })
       ))}
       {" · "}<UiText text="历史图片" /> {studio.historical.length}
     </summary>
-    {groups.map(({ label, cards }) => cards.map(card => (
-      <p key={card.id}>
-        <UiText text={label} /> · <a href={"/cards/" + encodeURIComponent(card.id) + "/edit#studio-image"}>{card.title}</a>
+    {groups.map(({ label, cards }) => cards.map((card,index) => (
+      <p key={label+card.id+index}>
+        <UiText text={label} /> · {card.title ? <a href={"/cards/" + encodeURIComponent(card.id) + "/edit#studio-image"}>{card.title}</a> : <a href="/settings?section=ai#studio-photos"><UiText text="查看生成任务" /></a>}
       </p>
     )))}
     <HistoricalStudioImages names={studio.historical} />

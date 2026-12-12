@@ -1,5 +1,6 @@
 "use client";
 
+import { VaultMark } from "./workspace-icon";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { accountErrorMessage, changeGuestSession, signOutAccount, maskAccount, readAccountStatus, returnToSignIn, subscribeAccountEnd, SIGN_OUT_FAILURE_EVENT } from "@/lib/account-client";
 import { useLanguage } from "./language-provider";
@@ -68,7 +69,7 @@ export function AccountBoundary({ children, guest = false }: { children: React.R
   return <AccountRecoveryContext.Provider value={showRecovery}>
     <div className="account-private-content">{recoveryCode ? <div className="account-gateway">
       <section className="account-card panel" aria-labelledby="recovery-heading">
-        <div className="account-brand">Card Vault</div>
+        <div className="account-brand"><VaultMark />Card Vault</div>
         <h1 id="recovery-heading">{english ? "Recovery code" : "恢复码"}</h1>
         <RecoveryConfirmation code={recoveryCode} onError={problem => setError(accountErrorMessage(problem, english))} />
         {error ? <p className="account-error" role="alert">{error}</p> : null}

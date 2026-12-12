@@ -28,4 +28,18 @@
   --control-size-check: 18px;
   --control-radius: 8px;
   --panel-radius: 12px;
+  --header-height: 64px;
+  --panel-space: 1.125rem;
+  --section-gap: 1rem;
+  --selection: color-mix(in srgb, var(--teal) 9%, var(--surface));
+  --selection-edge: color-mix(in srgb, var(--teal) 35%, var(--surface));
+  --row-hover: color-mix(in srgb, var(--teal) 5%, var(--surface));
+}
+
+@media (max-width: 640px) {
+  :root {
+    --header-height: 108px;
+    --panel-space: .875rem;
+    --section-gap: .75rem;
+  }
 }

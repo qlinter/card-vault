@@ -20,6 +20,7 @@ if (process.versions.electron) {
   const fs = require("node:fs"), os = require("node:os"), path = require("node:path"), http = require("node:http");
   const { spawn } = require("node:child_process");
   const { once } = require("node:events");
+  const { listenTestServer } = require("./test-http-flow-utils");
   async function main() {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "card-vault-local-pac-"));
     const server = http.createServer((_request, response) => {
@@ -28,7 +29,7 @@ if (process.versions.electron) {
     });
     let child, timer;
     try {
-      server.listen(0, "127.0.0.1"); await once(server, "listening");
+      await listenTestServer(server);
       const env = { ...process.env, CARD_VAULT_PROXY_TEST_DIR: root, CARD_VAULT_PROXY_TEST_PAC: `http://127.0.0.1:${server.address().port}/proxy.pac` };
       delete env.ELECTRON_RUN_AS_NODE;
       child = spawn(require("electron"), [__filename], { env, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });

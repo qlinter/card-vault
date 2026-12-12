@@ -229,12 +229,24 @@ export type PortfolioSoldReview = {
   needsSaleRecord: boolean;
 };
 
-export function buildPortfolioPositionReviews(cards: PortfolioCardRecord[], cardFacts?: PortfolioCardFacts): {
-  highCostPositions: PortfolioCostPosition[];
-  soldReviews: PortfolioSoldReview[];
-} {
-  const highCostPositions: PortfolioCostPosition[] = [];
-  const soldReviews: PortfolioSoldReview[] = [];
+type PositionReviews = { highCostPositions: PortfolioCostPosition[]; soldReviews: PortfolioSoldReview[] };
+
+function topByCurrency<T extends { currency: string }>(items: T[], limit: number, compare: (a: T, b: T) => number) {
+  const groups = new Map<string, T[]>();
+  for (const item of items) {
+    const group = groups.get(item.currency);
+    if (group) group.push(item);
+    else groups.set(item.currency, [item]);
+  }
+  return [...groups.keys()].sort().flatMap(currency => groups.get(currency)!.sort(compare).slice(0, limit));
+}
+
+export function buildPortfolioPositionReviews(
+  cards: PortfolioCardRecord[], cardFacts?: PortfolioCardFacts, previous?: PositionReviews
+): PositionReviews {
+  // Previous batches retain only the top entries. Stable sorting preserves ties across batches.
+  const highCostPositions = [...(previous?.highCostPositions ?? [])];
+  const soldReviews = [...(previous?.soldReviews ?? [])];
   for (const card of cards) {
     const positions = cardFacts?.get(card)?.positions ?? calculatePositions(card);
     if (isOwnedCollectionStatus(card.collectionStatus)) {
@@ -296,24 +308,11 @@ export function buildPortfolioPositionReviews(cards: PortfolioCardRecord[], card
       });
     }
   }
-  const groupedHighCost = [...new Set(highCostPositions.map((item) => item.currency))]
-    .sort()
-    .flatMap((currency) => highCostPositions
-      .filter((item) => item.currency === currency)
-      .sort((left, right) => right.remainingCost - left.remainingCost)
-      .slice(0, 10));
-  const groupedSoldReviews = [...new Set(soldReviews.map((item) => item.currency))]
-    .sort()
-    .flatMap((currency) => soldReviews
-      .filter((item) => item.currency === currency)
-      .sort((left, right) =>
-        Number(left.needsSaleRecord) - Number(right.needsSaleRecord)
-        || (right.soldAt ?? "").localeCompare(left.soldAt ?? "")
-        || right.netSaleAmount - left.netSaleAmount
-      )
-      .slice(0, 20));
   return {
-    highCostPositions: groupedHighCost,
-    soldReviews: groupedSoldReviews
+    highCostPositions: topByCurrency(highCostPositions, 10, (a, b) => b.remainingCost - a.remainingCost),
+    soldReviews: topByCurrency(soldReviews, 20, (a, b) =>
+      Number(a.needsSaleRecord) - Number(b.needsSaleRecord)
+      || (b.soldAt ?? "").localeCompare(a.soldAt ?? "")
+      || b.netSaleAmount - a.netSaleAmount)
   };
 }

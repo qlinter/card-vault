@@ -4,6 +4,23 @@ const path = require("node:path");
 const { _electron: electron } = require("@playwright/test");
 const { signInTestPage } = require("./test-account-helpers");
 
+async function checkStudioReviewDialogs(window) {
+  await window.goto(new URL("/settings?section=ai#ai-settings", window.url()).href, { waitUntil: "networkidle" });
+  const pending = window.getByRole("button", { name: "待确认 1" });
+  await pending.click();
+  const jobs = window.getByRole("dialog", { name: "展馆图生成任务" });
+  await jobs.getByRole("button", { name: "核对", exact: true }).click();
+  const review = window.getByRole("dialog", { name: "核对展馆图" });
+  await review.getByRole("button", { name: "待采用的展馆图" }).click();
+  const zoom = window.locator("dialog.showcase-lightbox");
+  await zoom.waitFor();
+  for (const [current, previous] of [[zoom, review], [review, jobs], [jobs, pending]]) {
+    await window.keyboard.press("Escape");
+    await current.waitFor({ state: "hidden" });
+    await previous.waitFor();
+  }
+}
+
 async function checkHistoricalImages(window, userData) {
   const data = path.join(userData, "data");
   const folder = path.join(data, "studio-images");
@@ -41,6 +58,8 @@ async function checkHistoricalImages(window, userData) {
     await review.click();
     await window.waitForURL("**/cards/native-fixture/edit#studio-image");
     await window.locator("#studio-image").getByRole("button", { name: "采用新图" }).waitFor();
+    await checkStudioReviewDialogs(window);
+    assert.ok(fs.existsSync(path.join(folder, preview)), "Closing review must keep the pending image.");
   } finally {
     for (const file of created) fs.rmSync(file, { force: true });
   }

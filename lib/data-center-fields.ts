@@ -3,11 +3,16 @@ export const importFields = {
 } as const;
 export type ImportField = keyof typeof importFields;
 export type ImportMapping = Record<string, ImportField | "">;
+const fieldsByHeader = new Map<string, ImportField>();
+for (const [key, label] of Object.entries(importFields)) {
+  fieldsByHeader.set(key, key as ImportField);
+  fieldsByHeader.set(label, key as ImportField);
+}
+
 export function guessMapping(headers: string[]): ImportMapping {
   return Object.fromEntries(headers.map(header => {
     // Earlier spreadsheets used the previous Chinese label. Keep the original column key.
     const label = header.replace(/^卡片/, "卡牌");
-    const field = Object.entries(importFields).find(([key, name]) => key === header || name === label);
-    return [header, field?.[0] ?? ""];
+    return [header, fieldsByHeader.get(label) ?? ""];
   })) as ImportMapping;
 }

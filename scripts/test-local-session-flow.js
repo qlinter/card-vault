@@ -1,6 +1,6 @@
 const fs = require("node:fs");
 const http = require("node:http");
-const net = require("node:net");
+const { findAvailablePort } = require("./test-http-flow-utils");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync, spawn } = require("node:child_process");
@@ -9,19 +9,6 @@ const { authenticateTestServer } = require("./test-account-helpers");
 const rootDir = path.resolve(__dirname, "..");
 const nextCliPath = path.join(rootDir, "node_modules", "next", "dist", "bin", "next");
 const initDbScriptPath = path.join(rootDir, "scripts", "init-db.js");
-
-function findAvailablePort() {
-  return new Promise((resolve, reject) => {
-    const server = net.createServer();
-    server.unref();
-    server.once("error", reject);
-    server.listen({ host: "127.0.0.1", port: 0 }, () => {
-      const address = server.address();
-      const port = typeof address === "object" && address ? address.port : 0;
-      server.close(() => resolve(port));
-    });
-  });
-}
 
 function request(port, route, { method = "GET", headers = {} } = {}) {
   return new Promise((resolve, reject) => {

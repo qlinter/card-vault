@@ -69,16 +69,16 @@ test("entry saves supplementary finance and standalone sale fees atomically afte
 
 test("valuation visibility persists across filters and reloads",async({page})=>{
   await page.goto("/",{waitUntil:"networkidle"});
-  await expect(page.locator(".valuation-total-list")).toContainText("CNY");
+  await expect(page.locator(".valuation-total-item")).toContainText("CNY");
   await expect(page.getByTestId("home-portfolio-link")).toHaveCount(0);
   await page.getByRole("button",{name:"隐藏估值",exact:true}).click();
-  await expect(page.locator(".valuation-total-list")).toHaveText("••••••");
+  await expect(page.locator(".valuation-total-item")).toHaveText("••••••");
   await page.goto("/?sport=Basketball",{waitUntil:"networkidle"});
-  await expect(page.locator(".valuation-total-list")).toHaveText("••••••");
+  await expect(page.locator(".valuation-total-item")).toHaveText("••••••");
   await page.reload({waitUntil:"networkidle"});
-  await expect(page.locator(".valuation-total-list")).toHaveText("••••••");
+  await expect(page.locator(".valuation-total-item")).toHaveText("••••••");
   await page.getByRole("button",{name:"显示估值",exact:true}).click();
-  await expect(page.locator(".valuation-total-list")).toContainText("CNY");
+  await expect(page.locator(".valuation-total-item")).toContainText("CNY");
 });
 
 test("invalid supplementary finance cannot overwrite a recoverable draft",async({request,baseURL})=>{

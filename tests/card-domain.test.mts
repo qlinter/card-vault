@@ -50,6 +50,17 @@ test("cost sorting uses current reports with stable ordering", () => {
   assert.ok(JSON.stringify(filter).includes(JSON.stringify({ transactions: { some: { kind: {in:["purchase","gift_in"]}, source: { contains: "dealer" } } } })));
 });
 
+test("combined collection filters keep exact, partial, negative and graded rules distinct", () => {
+  assert.deepEqual(buildCardFilters({
+    sport: "F1", productLine: "Chrome", cardNumber: "19", grade: "10", certNumber: "007",
+    visibility: "private", collectionStatus: "holding", isRookie: "false", isAutograph: "true", isGraded: "true"
+  }), { AND: [
+    { sport: "F1" }, { productLine: "Chrome" }, { cardNumber: { contains: "19" } }, { grade: "10" },
+    { certNumber: { contains: "007" } }, { visibility: "private" }, { collectionStatus: "holding" },
+    { isRookie: false }, { isAutograph: true }, { grade: { not: null } }
+  ] });
+});
+
 test("serial-numbered filtering uses the derived boolean instead of numbering text", () => {
   assert.deepEqual(buildCardFilters({ isSerialNumbered: "true" }), { AND: [{ isSerialNumbered: true }] });
   assert.deepEqual(buildCardFilters({ isSerialNumbered: "false" }), { AND: [{ isSerialNumbered: false }] });

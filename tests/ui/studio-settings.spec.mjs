@@ -1,40 +1,92 @@
 import { test, expect } from "@playwright/test";
 
+test("late studio failures cannot replace a more recent inventory", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = window.fetch.bind(window);
+    window.fetch = (url, options) => {
+      if (url !== "/api/studio") return original(url, options);
+      if (window.holdNextInventory) {
+        window.holdNextInventory = false;
+        // Simulate an in-flight response that completes even after cancellation.
+        return new Promise(resolve => { window.failOldRead = () => resolve(new Response(null, { status: 500 })); });
+      }
+      return Promise.resolve(Response.json({ ready: window.readyCount || 1, pending: [], review: 0, jobs: [] }));
+    };
+  });
+  await page.goto("/settings?section=ai#ai-settings");
+  const panel = page.locator("#studio-photos");
+  await expect(panel).toContainText("已生成 1");
+  await page.evaluate(() => {
+    window.holdNextInventory = true;
+    window.dispatchEvent(new Event("focus"));
+    window.readyCount = 8;
+    window.dispatchEvent(new Event("focus"));
+  });
+  await expect(panel).toContainText("已生成 8");
+  await page.evaluate(async () => {
+    window.failOldRead();
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  await expect(panel).not.toContainText("任务读取失败");
+  await expect(panel).toContainText("已生成 8");
+});
+
 test("studio configuration keeps model lookup separate from paid generation and chat credentials", async ({ page }) => {
   await page.addInitScript(() => {
     window.cardVaultDesktop = {
       getAiSettings: async () => ({ provider: "deepseek", openai: { hasApiKey: true } }),
       saveAiSettings: async draft => {
         window.__studioDraft = draft;
-        return { ...draft, studio: { model: draft.studio.model, keySource: draft.studio.keySource, hasApiKey: true } };
+        return { ...draft, studio: { ...draft.studio, apiKey:undefined, minimaxApiKey:undefined, hasApiKey:true, hasMinimaxApiKey:true } };
       }
     };
   });
-  let checks = 0, generation = 0;
+  const checks = [];
+  let generation = 0;
   await page.route("**/api/studio/connection", async route => {
-    checks++;
-    expect(route.request().postData()).toBeNull();
-    await route.fulfill({ json: { result: "ready", model: "gpt-image-2" } });
+    const body = route.request().postDataJSON();
+    checks.push(body);
+    const models = body.provider==="openai" ? ["gpt-image-1.5","gpt-image-2"] : ["MiniMax-H3-Image-Highspeed"];
+    await route.fulfill({ json: { result: "ready", models: body.action==="models" ? models : undefined } });
   });
   await page.route("**/api/studio", async route => {
-    if (route.request().method() === "POST") generation++;
-    await route.fulfill({ json: { ready: generation, pending: generation ? [] : ["fixture"], missingFront: 0 } });
+    if (route.request().method() === "POST") {
+      expect(route.request().postDataJSON()).toEqual({ action:"missing", revision:"fixture-revision" });
+      generation++;
+    }
+    await route.fulfill({ json: { revision:"fixture-revision", ready: generation, pending: generation ? [] : ["fixture"], missingFront: 0 } });
   });
   await page.goto("/settings?section=ai#ai-settings");
   const panel = page.locator(".studio-configuration");
   await expect(panel.getByLabel("密钥来源")).toHaveValue("openai");
   await expect(panel.getByLabel("图片模型")).toHaveValue("gpt-image-2");
-  await panel.getByRole("button", { name:"检查已保存模型" }).click();
-  await expect(panel.getByText("模型可访问 · gpt-image-2")).toBeVisible();
+  const actions = panel.locator(".ai-actions button");
+  await expect(actions).toHaveText(["测试连接","读取模型","保存设置"]);
+  await actions.first().click();
+  await expect(panel.getByText("连接测试通过。")).toBeVisible();
+  expect(checks).toEqual([{action:"test",provider:"openai",source:"openai"}]);
   const chatKey = page.getByLabel("API Key", { exact: true });
   const proxy = page.locator(".ai-proxy-settings");
   await chatKey.fill("fixture-pending-chat-key");
   await proxy.getByLabel("连接方式").selectOption("manual");
   await proxy.getByLabel("代理密码（可选）").fill("fixture-pending-proxy-password");
   await panel.getByLabel("密钥来源").selectOption("independent");
+  await panel.getByLabel("生图专用密钥").fill("unsaved-source-key");
+  await panel.getByLabel("密钥来源").selectOption("openai");
+  await panel.getByLabel("密钥来源").selectOption("independent");
+  await expect(panel.getByLabel("生图专用密钥")).toHaveValue("");
   await panel.getByLabel("生图专用密钥").fill("fixture-studio");
+  await actions.nth(1).click();
+  await expect(panel.getByText("已读取 2 个图片模型。")).toBeVisible();
+  expect(checks[1]).toEqual({action:"models",provider:"openai",source:"independent",key:"fixture-studio"});
+  await expect(panel.getByLabel("图片模型",{exact:true})).toHaveValue("gpt-image-2");
+  await panel.getByLabel("选择图片模型").selectOption("gpt-image-1.5");
+  await expect(panel.getByLabel("图片模型",{exact:true})).toHaveValue("gpt-image-1.5");
+  expect(await page.evaluate(()=>window.__studioDraft)).toBeUndefined();
+  await expect(page.getByRole("button",{name:"补生成展馆图"})).toBeDisabled();
+  await expect(panel.locator(".studio-styles small, .studio-styles p")).toHaveCount(0);
   await page.getByRole("button", { name:"保存设置", exact:true }).and(page.locator('[data-save-section="studio"]')).click();
-  expect(await page.evaluate(() => window.__studioDraft.studio)).toEqual({ model: "gpt-image-2", keySource: "independent", apiKey: "fixture-studio" });
+  expect(await page.evaluate(() => window.__studioDraft.studio)).toMatchObject({ provider:"openai", automatic:true,style:"classic",model: "gpt-image-1.5", keySource: "independent", apiKey: "fixture-studio" });
   await expect(panel.getByLabel("生图专用密钥")).toHaveValue("");
   expect(await page.evaluate(() => Object.keys(window.__studioDraft))).toEqual(["studio"]);
   await expect(chatKey).toHaveValue("fixture-pending-chat-key");
@@ -46,6 +98,7 @@ test("studio configuration keeps model lookup separate from paid generation and 
   await expect(fields.locator("details, summary")).toHaveCount(0);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
+    await panel.locator(".studio-styles").screenshot({path:"logs/v180-styles-"+width+".png",style:".topbar { visibility:hidden }"});
     const styles = await headings.evaluateAll(nodes => nodes.map(el => getComputedStyle(el).font));
     expect(new Set(styles).size).toBe(1);
     expect(await fields.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -66,7 +119,7 @@ test("studio configuration keeps model lookup separate from paid generation and 
     }
     await fields.screenshot({ path: `logs/ai-sections-${width}.png`, style: ".topbar { visibility: hidden; }" });
   }
-  expect(checks).toBe(1);
+  expect(checks).toHaveLength(2);
   expect(generation).toBe(0);
   const pending = page.locator(".studio-pending-group");
   await expect(pending.getByRole("status")).toHaveText("待生成 1");
@@ -74,4 +127,72 @@ test("studio configuration keeps model lookup separate from paid generation and 
   await expect(pending.getByRole("status")).toHaveText("待生成 0");
   await expect(pending.getByRole("button")).toHaveCount(0);
   expect(generation).toBe(1);
+  await page.getByRole("button",{name:"查看生成任务"}).click();
+  await expect(page.getByRole("dialog")).toContainText("暂无生成任务");
+  await page.keyboard.press("Escape");
+  await expect(panel.getByLabel("经典展馆")).toBeChecked();
+  const samples=panel.locator(".studio-sample img");
+  await expect(samples).toHaveCount(4);
+  await expect(samples.first()).toHaveAttribute("src","/studio-style/sample-classic.jpg");
+  await expect(async()=>{
+    expect(await samples.evaluateAll(images=>images.map(img=>[img.naturalWidth,img.naturalHeight])))
+      .toEqual(Array(4).fill([384,480]));
+  }).toPass({timeout:5000});
+  await panel.getByLabel("纯色画册").check();
+  await panel.getByLabel("石墨灰").check();
+  await expect(samples.nth(2)).toHaveAttribute("src","/studio-style/sample-album-slate.jpg");
+  await panel.getByLabel("Color Match").check();
+  await expect(panel.getByRole("radiogroup")).toHaveCount(0);
+  await panel.getByLabel("私藏档案").check();
+  await panel.getByLabel("酒红").check();
+  await expect(samples.nth(1)).toHaveAttribute("src","/studio-style/sample-archive-wine.jpg");
+  await panel.getByLabel("生图服务").selectOption("minimax");
+  await panel.getByLabel("图片模型").selectOption("MiniMax-H3-Image-Highspeed");
+  await panel.getByLabel("自动生成展馆图").uncheck();
+  await panel.getByLabel("密钥来源").selectOption("independent");
+  await panel.getByLabel("生图专用密钥").fill("fixture-mini");
+  await actions.nth(1).click();
+  await expect(panel.getByText("已读取 1 个图片模型。")).toBeVisible();
+  expect(checks[2]).toEqual({action:"models",provider:"minimax",source:"independent",key:"fixture-mini"});
+  await panel.getByRole("button",{name:"保存设置"}).click();
+  const draft=await page.evaluate(()=>window.__studioDraft.studio);
+  expect(draft).toMatchObject({provider:"minimax",minimaxApiKey:"fixture-mini",minimaxModel:"MiniMax-H3-Image-Highspeed",style:"archive",album:"slate",archive:"wine",automatic:false});
+  expect(draft.apiKey).toBeUndefined();
+  expect(generation).toBe(1);
+});
+
+test("task filters include manual and flagged previews and cancel only the chosen waiting job", async ({page})=>{
+  await page.addInitScript(()=>{
+    window.cardVaultDesktop={getAiSettings:async()=>({openai:{hasApiKey:true}})};
+  });
+  const jobs=["running","waiting","waiting","failed","done"].map((state,i)=>({
+    id:"job-"+i, token:"token-"+i, title:"Card "+i, state, style:"classic",imageModel:"fixture",
+    reason:state==="failed"?"mismatch label":undefined
+  }));
+  await page.route("**/api/studio",async route=>{
+    if(route.request().method()==="POST"){
+      expect(route.request().postDataJSON()).toEqual({action:"cancel",token:"token-2"});
+      jobs.splice(2,1);
+    }
+    await route.fulfill({json:{ready:1,pending:[],review:2,paused:false,jobs,
+      previews:[{id:"manual",title:"Manual"},{id:"job-3",title:"Card 3"}]}});
+  });
+  await page.goto("/settings?section=ai#ai-settings");
+  await page.getByRole("button",{name:"待确认 2"}).click();
+  const dialog=page.locator("dialog.studio-jobs");
+  const cards=dialog.locator(".studio-job");
+  await expect(cards).toHaveCount(2);
+  await expect(cards.locator("a")).toHaveText(["Manual","Card 3"]);
+  const status=dialog.getByLabel("任务状态");
+  await status.selectOption("failed");
+  await expect(cards.locator("a")).toHaveText(["Card 3"]);
+  await status.selectOption("active");
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first().getByRole("button")).toHaveCount(0);
+  await cards.filter({hasText:"Card 2"}).getByRole("button",{name:"取消"}).click();
+  await expect(cards.locator("a")).toHaveText(["Card 0","Card 1"]);
+  await page.keyboard.press("Escape");
+  await page.getByRole("button",{name:/查看生成任务/}).click();
+  await expect(status).toHaveValue("all");
+  await expect(cards).toHaveCount(5);
 });

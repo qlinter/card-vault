@@ -3,17 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const sharp = require("sharp");
 const { DatabaseSync } = require("node:sqlite");
-const { decodeHtmlAttribute, fetchPage, fetchTestServer } = require("./test-http-flow-utils");
-
-function appendAction(form, html) {
-  const index = html.indexOf('name="playerName"');
-  const markup = html.slice(html.lastIndexOf("<form", index), html.indexOf("</form>", index));
-  const fields = [...markup.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g)];
-  assert.ok(fields.length, "Expected a native card Server Action form");
-  for (const field of fields) form.append(field[1], decodeHtmlAttribute(field[2]));
-  const editVersion = markup.match(/name="editVersion" value="([^"]*)"/);
-  if (editVersion) form.set("editVersion", decodeHtmlAttribute(editVersion[1]));
-}
+const { appendActionFields, fetchPage, fetchTestServer } = require("./test-http-flow-utils");
 
 async function verifyCardWriteSafety({ baseUrl, dbPath, dataDir }) {
   const image = await sharp({ create: { width: 24, height: 36, channels: 3, background: "#cccccc" } }).png().toBuffer();
@@ -28,7 +18,7 @@ async function verifyCardWriteSafety({ baseUrl, dbPath, dataDir }) {
     (SELECT count(*) FROM CardValuation WHERE cardId IN (SELECT id FROM Card WHERE playerName='Write Safety Player')) valuations`).get() }));
   const form = (html, overrides = {}, upload = true) => {
     const body = new FormData();
-    appendAction(body, html);
+    appendActionFields(body, html);
     const values = { playerName: "Write Safety Player", cardTitle: "Original", sport: "Basketball", visibility: "private", collectionStatus: "holding", initialQuantity: "2", purchasePrice: "100", purchaseDate: "2026-01-01", historyCurrency: "CNY", currentValue: "120", valuationDate: "2026-01-02", valuationSource: "个人估计", notes: "Original note", saveIntent: "view", ...overrides };
     for (const [key, value] of Object.entries(values)) body.set(key, value);
     if (upload) body.append("images", new Blob([image], { type: "image/png" }), "write-safety.png");
@@ -145,9 +135,7 @@ async function verifyCardWriteSafety({ baseUrl, dbPath, dataDir }) {
   const deleteRoute = `/cards/${id}/delete`;
   const deleteBody = html => {
     const body = new FormData();
-    const fields = [...html.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g)];
-    assert.ok(fields.length);
-    for (const field of fields) body.append(field[1], decodeHtmlAttribute(field[2]));
+    appendActionFields(body, html, "$ACTION_");
     return body;
   };
   const dependentState = () => database(db => JSON.stringify(Object.fromEntries(["Card", "CardImage", "CardTransaction", "CardExpense", "CardValuation", "ShareCollectionItem", "ScoutWishCard"].map(table => [table, db.prepare(`SELECT * FROM ${table} WHERE ${table === "Card" ? "id" : "cardId"}=?`).all(id)]))));

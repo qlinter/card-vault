@@ -55,6 +55,15 @@ function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
       reportProgress(onProgress, 81, "正在验证恢复数据的数据库结构...");
       schema = initializeDatabase(path.join(stagingDir, "dev.db"));
       if (inspectDataFolder(stagingDir, mapProgress(onProgress, 82, 86)).integrity !== "ok") throw new Error("备份数据库结构验证后的完整性检查失败。");
+      // A backup may contain requests already billed since it was made.
+      const queuePath = path.join(stagingDir,"studio-queue.json");
+      if (fs.existsSync(queuePath)) {
+        const queue = JSON.parse(fs.readFileSync(queuePath,"utf8"));
+        if (queue.jobs?.some(job=>job.state==="waiting" || job.state==="running")) {
+          queue.paused = true;
+          fs.writeFileSync(queuePath,JSON.stringify(queue,null,2));
+        }
+      }
       const report = { version: 1, restoredAt: new Date().toISOString(), verification, afterCounts: databaseCounts(stagingDir), schemaVersion: schema.schemaVersion, safetyBackupPath };
       fs.writeFileSync(path.join(stagingDir, "restore-report.json"), JSON.stringify(report, null, 2));
       writeBackupManifest(stagingDir);

@@ -103,7 +103,7 @@ test('AI fields are directly visible and preserve drafts and saved keys across p
   await expect(page.getByLabel('Endpoint', { exact: true })).toHaveValue('https://local.example.test/alternate/chat/completions');
   await page.getByRole('combobox', { name: '当前服务', exact: true }).selectOption('deepseek');
   await page.getByRole('combobox', { name: '当前服务', exact: true }).selectOption('custom:local');
-  await page.getByRole('button', { name: '读取模型', exact: true }).click();
+  await page.locator(".settings-subsection:has(.ai-common-fields)").getByRole('button', { name: '读取模型', exact: true }).click();
   await page.getByRole('combobox', { name: '选择模型', exact: true }).selectOption('vision-next');
   expect(requested.customProviders[0].endpoint).toBe('https://local.example.test/alternate/chat/completions');
   await page.getByLabel('保存时清除 API Key').check();

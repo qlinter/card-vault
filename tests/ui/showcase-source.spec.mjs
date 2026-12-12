@@ -102,6 +102,25 @@ test("card editor preserves the accepted image until an owner adopts its current
     expect(await pixel(current.locator("img"))).toEqual([255, 0, 0]);
     expect(await pixel(proposed.locator("img"))).toEqual([0, 0, 255]);
     await expect(panel.locator(".studio-panel-tools [role=status]")).toHaveCount(0);
+    await proposed.getByRole("button",{name:"待采用的展馆图"}).click();
+    const zoom=panel.locator("dialog.showcase-lightbox");
+    await expect(zoom).toBeVisible();
+    const title=zoom.locator(".showcase-lightbox-title");
+    await expect(title).toHaveText("待采用的展馆图");
+    await page.keyboard.press("ArrowRight");
+    await expect(title).toHaveText("录入首图");
+    await page.keyboard.press("ArrowRight");
+    await expect(title).toHaveText("当前展馆图");
+    await page.keyboard.press("Escape");
+    await expect(zoom).toHaveCount(0);
+    const rotate=page.locator(".card-image-edit-item").first().locator(".card-image-rotation-actions button");
+    await rotate.last().click();
+    await expect(proposed.getByRole("button",{name:"采用新图"})).toBeDisabled();
+    await expect(panel.getByText("请先保存首图更改。")).toBeVisible();
+    await rotate.first().click();
+    await expect(proposed.getByRole("button",{name:"采用新图"})).toBeEnabled();
+    expect((await request.get(endpoint+"?id="+id+"&download=jpg&v=stale")).ok()).toBe(false);
+    expect((await request.get(endpoint+"?image="+version+"&candidate=stale")).ok()).toBe(false);
     for (const width of [1440, 768, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const [originals, studio] = await page.locator(".card-image-workspace").evaluate(workspace =>
@@ -114,6 +133,10 @@ test("card editor preserves the accepted image until an owner adopts its current
       expect(studio.x + studio.width).toBeLessThanOrEqual(width);
     }
     expect((await readFile(accepted)).equals(before)).toBe(true);
+    const jpg=await request.get(endpoint+"?id="+id+"&download=jpg");
+    expect(jpg.headers()["content-type"]).toBe("image/jpeg");
+    expect((await sharp(await jpg.body()).metadata()).format).toBe("jpeg");
+    expect((await sharp(await jpg.body()).raw().toBuffer())[0]).toBeGreaterThan(240);
     const stale = await request.post(endpoint, { data: { id, action:"adopt", version:"stale", candidate:(await status()).candidate } });
     expect(stale.ok()).toBe(false);
     await current.getByRole("button", { name:"保留原图" }).click();

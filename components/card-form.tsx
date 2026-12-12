@@ -4,7 +4,6 @@ import { cardCollectionStatuses, collectionStatusText } from "@/lib/card-domain"
 import { UiText } from "@/components/ui-text";
 import { useEffect, useRef, useState } from "react";
 import { AiRecognitionPanel } from "@/components/ai-recognition-panel";
-import { CardStudioPanel } from "./card-studio-panel";
 import { CardImageFields } from "@/components/card-image-fields";
 import { CardEntryDuplicatePanel } from "@/components/card-entry-duplicate-panel";
 import { CardEntryFinancialRecords } from "@/components/card-entry-financial-records";
@@ -121,7 +120,7 @@ export function CardForm({
       <div className="form-grid">
         <CardImageFields
           mode={mode}
-          studioPanel={mode === "edit" && card ? <CardStudioPanel id={card.id} /> : undefined}
+          studioCardId={mode === "edit" ? card?.id : undefined}
           cardTitle={pickValue(values?.cardTitle, card?.cardTitle ?? "")}
           existingImages={(card?.images ?? []).map((image) => ({
             id: image.id,

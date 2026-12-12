@@ -150,16 +150,22 @@ function useTrendRange(key: "financialRange" | "activityRange", fallback?: strin
   const value = search.get(key) || fallback || search.get("range");
   const range: PortfolioTrendRange = value === "all" ? "all" : [6, 12, 24].includes(Number(value)) ? Number(value) as 6 | 12 | 24 : 12;
   function setRange(value: string) { const url = new URL(window.location.href); url.searchParams.set(key, value); window.history.replaceState(null, "", url); }
-  return { range, setRange };
+  const selector = <UiElement as="select" uiAttributes={["aria-label"]} className={styles.rangeSelect}
+    aria-label={key === "financialRange" ? "财务趋势时间范围" : "活动趋势时间范围"}
+    value={range} onChange={event => setRange(event.target.value)}>
+    <option value={6}><UiText text="近6个月" /></option>
+    <option value={12}><UiText text="近12个月" /></option>
+    <option value={24}><UiText text="近24个月" /></option>
+    <option value="all"><UiText text="所有" /></option>
+  </UiElement>;
+  return { range, selector };
 }
 export function PortfolioFinancialHistorySection({ points, currencies, rangeValue }: { points: PortfolioFinancialHistoryPoint[]; currencies: string[]; rangeValue?: string }) {
-  const { range, setRange } = useTrendRange("financialRange", rangeValue);
+  const { range, selector } = useTrendRange("financialRange", rangeValue);
   return <section className={styles.section}>
     <header className={styles.sectionHeader}>
       <div><h2><UiText text={"财务趋势"} /></h2></div>
-      <UiElement as="select" uiAttributes={["aria-label"]} className={styles.rangeSelect} aria-label="财务趋势时间范围" value={range} onChange={(event) => setRange(event.target.value)}>
-        <option value={6}><UiText text="近6个月" /></option><option value={12}><UiText text={"近12个月"} /></option><option value={24}><UiText text={"近24个月"} /></option><option value="all"><UiText text={"所有"} /></option>
-      </UiElement>
+      {selector}
     </header>
     <div className={styles.trendGrid}>
       {(currencies.length ? currencies : ["CNY"]).map((currency) => <article key={currency} className={styles.chartCard}><h3>{currency}</h3><FinancialHistoryChart points={points} currency={currency} range={range} /></article>)}
@@ -168,7 +174,7 @@ export function PortfolioFinancialHistorySection({ points, currencies, rangeValu
 }
 
 export function PortfolioActivityTrendSection({ snapshot, currencies, asOfMonth, rangeValue }: { snapshot: PortfolioSnapshot; currencies: string[]; asOfMonth: string; rangeValue?: string }) {
-  const { range, setRange } = useTrendRange("activityRange", rangeValue);
+  const { range, selector } = useTrendRange("activityRange", rangeValue);
   const [units, setUnits] = useState(false);
   return <section className={styles.section}>
     <header className={styles.sectionHeader}>
@@ -178,9 +184,7 @@ export function PortfolioActivityTrendSection({ snapshot, currencies, asOfMonth,
         <button type="button" aria-pressed={!units} onClick={() => setUnits(false)}><UiText text="金额" /></button>
         <button type="button" aria-pressed={units} onClick={() => setUnits(true)}><UiText text="数量" /></button>
       </UiElement>
-      <UiElement as="select" uiAttributes={["aria-label"]} className={styles.rangeSelect} aria-label="活动趋势时间范围" value={range} onChange={(event) => setRange(event.target.value)}>
-        <option value={6}><UiText text="近6个月" /></option><option value={12}><UiText text={"近12个月"} /></option><option value={24}><UiText text={"近24个月"} /></option><option value="all"><UiText text={"所有"} /></option>
-      </UiElement>
+      {selector}
       </div>
     </header>
     <div className={styles.trendGrid}>

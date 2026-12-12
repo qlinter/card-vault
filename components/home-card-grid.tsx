@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useCollectionView } from "./view-mode-toggle";
-import { cardImageRotationStyle } from "@/lib/card-image-rotation";
+import { FittedCardImage } from "./fitted-card-image";
 import {
   homeCardCountStep,
   restoreHomeGridVisibleCount,
@@ -104,19 +104,16 @@ export function HomeCardGrid({ cards, historyKey, totalCount, exportMode = false
           <article key={card.id} className={`card-item${exportMode && selection.selected.includes(card.id) ? " is-selected" : ""}`}>
             {exportMode ? <label className="collection-card-select"><input type="checkbox" aria-label={`${locale === "en" ? "Select" : "选择"} ${card.playerName} · ${card.cardTitle}`} checked={selection.selected.includes(card.id)} disabled={selection.busy} onChange={event => selection.choose(event.target.checked ? [...selection.selected, card.id] : selection.selected.filter(id => id !== card.id))} /></label> : null}
             <a className="card-link" href={exportMode ? `/cards/${encodeURIComponent(card.id)}?returnTo=${encodeURIComponent(historyKey)}` : card.href}>
-              {card.imagePath ? (
-                <img
-                  className="card-thumb"
+              <div className="card-thumb">
+                {card.imagePath && <FittedCardImage
                   src={card.imagePath}
                   alt={card.cardTitle}
+                  rotation={card.imageRotation}
                   loading={index < 6 ? "eager" : "lazy"}
-                  fetchPriority={index < 6 ? "high" : "low"}
+                  fetchPriority={index < 6 ? "high" : "auto"}
                   decoding="async"
-                  style={cardImageRotationStyle(card.imageRotation)}
-                />
-              ) : (
-                <div className="card-thumb" />
-              )}
+                />}
+              </div>
               <div className="card-body">
                 <h2 className="card-title">{card.playerName}</h2>
                 <p className="card-sub">{card.cardTitle}</p>

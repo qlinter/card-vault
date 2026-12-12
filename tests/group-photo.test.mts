@@ -78,3 +78,28 @@ test("measures the printed rectangle inside a slab with a separate label", () =>
   assert.ok(Math.abs(face.h - 133) < 5);
   assert.ok(Math.abs(face.y - 77) < 4);
 });
+
+test("a wide slab keeps its ticket below the grading label without a phantom upper loop",()=>{
+  const w=204,h=273,pixels=new Uint8ClampedArray(w*h*4).fill(235);
+  function fill(x:number,y:number,width:number,height:number,value:number) {
+    for (let j=y;j<y+height;j++) for (let i=x;i<x+width;i++) {
+      const p=4*(j*w+i);
+      pixels.fill(value,p,p+3);
+    }
+  }
+  fill(7,70,190,126,132);
+  fill(18,79,168,21,240);
+  fill(18,112,168,70,51);
+  const frame=measureCard(pixels,w,h,true,true);
+  assert.equal(frame.hooks,false);
+  assert.ok(Math.abs(frame.face.x-18)<3 && Math.abs(frame.face.y-112)<3);
+  assert.ok(Math.abs(frame.face.w-168)<3 && Math.abs(frame.face.h-70)<3);
+  assert.equal(frame.foot,frame.holder.y+frame.holder.h);
+  // Joined triangular base and a separate reflection below it.
+  for (let x=45;x<=159;x++) fill(x,198+Math.round(Math.abs(102-x)*.24),1,3,69);
+  for (let x=45;x<=159;x++) fill(x,224+Math.round(Math.abs(102-x)*.12),1,2,110);
+  const result=measureCard(pixels,w,h,true,true);
+  assert.ok(result.foot>=211 && result.foot<220);
+  assert.ok(result.bridgeTop && result.bridgeTop<207);
+  assert.ok(result.standLeft<53 && result.standRight>151);
+});

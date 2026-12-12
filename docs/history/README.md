@@ -10,6 +10,7 @@
 
 | 版本 | 中文摘要 | English summary | 记录 |
 | --- | --- | --- | --- |
+| `1.7.3` | 历史展馆图直达预览、合影较准与分享流程优化。 | Historical image previews, group photo calibration and share workflow improvements. | [发布说明](./releases.md#release-v1-7-3) |
 | `1.7.2` | 单卡履历与赠送、四种合影构图、手动上传展馆图和分区保存 AI 设置。 | Card timelines and gifts, four group layouts, manual studio uploads and separate AI settings. | [发布说明](./releases.md#release-v1-7-2) |
 | `1.7.1` | 展馆图维护与恢复结果修正。 | Studio image management and restore feedback. | [发布说明](./releases.md#release-v1-7-1) |
 | `1.7.0` | 访客浏览、财务折线图和 AI 展馆图。 | Guest browsing, holding charts and studio images. | [发布说明](./releases.md#release-v1-7-0) |

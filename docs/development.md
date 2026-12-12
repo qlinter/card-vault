@@ -4,13 +4,13 @@
 
 ## 开发环境
 
-使用 Node.js 24、`package.json` 指定的 npm 版本及项目锁文件，按根目录 [README](../README.md#本地启动) 启动。`start-desktop.bat` 会检查依赖、准备 Electron，并在构建缺失或过期时重新构建。首次下载需要网络；npmmirror 环境可使用对应 Electron 镜像，也可通过 `ELECTRON_MIRROR` 配置。
+使用 Node.js 24.x（最低 24.15.0）、`package.json` 指定的 npm 版本及项目锁文件，按根目录 [README](../README.md#本地启动) 启动。`start-desktop.bat` 会检查依赖、准备 Electron，并在构建缺失或过期时重新构建。首次下载需要网络；npmmirror 环境可使用对应 Electron 镜像，也可通过 `ELECTRON_MIRROR` 配置。
 
 本地服务优先使用 3000–3019，端口占用或被 Windows 保留时由系统分配回环端口。开发配置位于 `%APPDATA%\Card Vault Development`；实际收藏路径以设置中的存储信息为准。路径迁移必须使用应用入口，规则见[数据管理](./data-guide.md#backup)。
 
 所有测试退出后，可运行 `npm run clean:cache` 清理 Next 编译缓存、TypeScript 增量信息、测试报告，以及界面测试自动创建的模拟收藏库和登录状态。`logs/` 混存验收记录、可复用的测试浏览器和原始制图素材，应按用途清理。便携包验收使用独立临时目录，退出测试进程后清除解压副本，保留发行附件和校验报告。收藏、备份、配置及已发布分发文件各自独立存放。
 
-开发依赖中的 node-gyp 和 TypeScript 项目查找通过 `tools/build-glob` 使用 glob，只提供这两个调用方使用的文件查找方法。升级任一工具后，用 `npm ci`、`node --test tests/build-glob.test.js` 和 `npm run audit:all` 检查实际解析路径和匹配结果。
+开发依赖中的 node-gyp 和 TypeScript 项目查找通过 `tools/build-glob` 使用 glob，只提供这两个调用方使用的文件查找方法。桌面构建使用 tar 8，node-gyp 需使用支持流式输入参数的 13.2 或兼容版本。升级这些工具后，用 `npm ci`、`node --test tests/build-glob.test.js tests/build-archive.test.js` 和 `npm run audit:all` 检查文件匹配、归档、解压及依赖审计结果。更新 ExcelJS 的 unzipper 依赖后，运行 `npm run test:management` 和 `npm run test:export`，验证 XLSX 导入、导出及流式读取。
 
 ## 代码职责
 
@@ -251,5 +251,3 @@ Get-AuthenticodeSignature -LiteralPath ".\dist\card-vault-$releaseVersion-setup.
 - [Microsoft：SmartScreen reputation for Windows app developers](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)
 - [Microsoft：Time Stamping Authenticode Signatures](https://learn.microsoft.com/windows/win32/seccrypto/time-stamping-authenticode-signatures)
 - [electron-builder：Windows Code Signing](https://www.electron.build/docs/features/code-signing/code-signing-win/)
-
-后续候选：v1.7.2 可评估卡面细节标注，范围与实现待确认。

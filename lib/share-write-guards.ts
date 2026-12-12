@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { ShareCollection, ShareCollectionItem, ShareSection } from "@prisma/client";
 import { recordVersion } from "./record-version.ts";
 
-type EditableShare = ShareCollection & { items: ShareCollectionItem[]; sections: ShareSection[] };
+export type EditableShare = ShareCollection & { items: ShareCollectionItem[]; sections: ShareSection[] };
 export const shareConflictMessage = "分享集已被其他操作修改，未覆盖最新内容。当前输入已保留，请重新打开编辑页核对后再保存。";
 export function shareEditVersion(share: EditableShare): string {
   const { items, sections, ...fields } = share;

@@ -64,7 +64,7 @@ test("studio configuration keeps model lookup separate from paid generation and 
         expect(Math.abs(bounds.height - box.height)).toBeLessThan(1);
       }
     }
-    await fields.screenshot({ path: `logs/v172-ai-sections-${width}.png`, style: ".topbar { visibility: hidden; }" });
+    await fields.screenshot({ path: `logs/ai-sections-${width}.png`, style: ".topbar { visibility: hidden; }" });
   }
   expect(checks).toBe(1);
   expect(generation).toBe(0);

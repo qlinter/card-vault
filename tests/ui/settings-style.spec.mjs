@@ -89,7 +89,7 @@ test("Data uses the same three visible subsections in Settings and on its own pa
       expect(geometry.gaps[0]).toBeGreaterThan(0);
       expect(Math.abs(geometry.gaps[0] - geometry.gaps[1])).toBeLessThan(1);
       if (route.includes("#") && width !== 320) {
-        await sections.screenshot({ path: `logs/v172-data-sections-${width}.png`, style: ".topbar { visibility: hidden; }" });
+        await sections.screenshot({ path: `logs/data-sections-${width}.png`, style: ".topbar { visibility: hidden; }" });
       }
     }
   }

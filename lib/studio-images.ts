@@ -3,7 +3,8 @@ import { prepareImageUpload, maxDecodedImagePixels } from "./image-upload";
 import { studioAssetVersion, studioCropInfo } from "./studio-crop";
 import { cardImageOrder } from "./card-image-order.ts";
 import "server-only";
-import { studioFilename, oversized } from "./studio-file.js";
+import { studioImageUrl } from "./showcase-source.ts";
+import { studioFilename, studioFiles, studioFileStatus, oversized } from "./studio-file.js";
 import type { StudioCard } from "./studio-file.js";
 import { randomUUID } from "node:crypto";
 import { lstat, realpath, mkdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
@@ -37,15 +38,11 @@ export async function existingStudioFile(card: StudioCard) {
   const file = studioFile(card);
   return file && (await fileStat(file))?.isFile() ? file : null;
 }
-export function studioImageUrl(id: string, thumbnail = false) {
-  return "/api/immersive?studio=" + (thumbnail ? "thumbnail" : "png") + "&id=" + encodeURIComponent(id);
-}
 
 export async function groupPhotoAsset(id: string, file: string | null) {
   const info = await studioCropInfo(file);
   if (!info) return { studio: null, thumb: null, crop: null, version: null, revision: "none" };
-  const version = "&v=" + encodeURIComponent(info.version);
-  return { ...info, studio: studioImageUrl(id) + version, thumb: studioImageUrl(id, true) + version };
+  return { ...info, studio: studioImageUrl(id, false, info.version), thumb: studioImageUrl(id, true, info.version) };
 }
 
 export async function showcasePhotos(card: StudioCard, preferStudio: boolean) {
@@ -54,13 +51,18 @@ export async function showcasePhotos(card: StudioCard, preferStudio: boolean) {
 }
 
 export async function studioInventory() {
-  const cards = await prisma.card.findMany({ select, orderBy: { id: "asc" } });
+  const [cards, files] = await Promise.all([
+    prisma.card.findMany({ select: { id: true, cardTitle: true, images: select.images }, orderBy: { id: "asc" } }),
+    studioFiles(directory())
+  ]);
   const pending: string[] = [];
   let ready = 0, missingFront = 0;
   for (const card of cards) {
-    if (!card.images.length) missingFront++;
-    else if (await existingStudioFile(card)) ready++;
-    else if (!await fileStat(studioFile(card)! + ".preview")) pending.push(card.id);
+    const name = studioFilename(card);
+    if (!name) { missingFront++; continue; }
+    const status = studioFileStatus(files, name);
+    if (status === "ready") ready++;
+    else if (status === "missing") pending.push(card.id);
   }
   return { ready, pending, missingFront };
 }

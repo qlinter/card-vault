@@ -1,6 +1,6 @@
 "use server";
 
-import { cardImageOrder } from "@/lib/card-image-order";
+import { sharePublicationInclude } from "@/lib/share-card-catalog";
 import { requireAccount } from "@/lib/account-server";
 
 import { randomUUID } from "crypto";
@@ -271,13 +271,7 @@ export async function exportShareCollectionAction(shareId: string, formData: For
     const mode: ShareExportMode = requestedMode === "static" ? "static" : "drop";
     const collection = await prisma.shareCollection.findUnique({
       where: { id: shareId },
-      include: {
-        sections: { orderBy: { sortOrder: "asc" } },
-        items: {
-          include: { card: { include: { images: { orderBy: cardImageOrder } } } },
-          orderBy: { sortOrder: "asc" }
-        }
-      }
+      include: sharePublicationInclude
     });
 
     if (!collection) {

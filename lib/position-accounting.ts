@@ -1,4 +1,4 @@
-import { storedBusinessDay } from "./financial-business-day.ts";
+import { accountingDate, storedBusinessDay } from "./financial-business-day.ts";
 import { isOutgoing, isIncoming, normalizeCurrency, selectLatestValuation } from "./financial-history.ts";
 import { paymentComponents, type FinancialTransaction, type FinancialExpense, type FinancialValuation } from "./financial-reporting.ts";
 
@@ -59,12 +59,6 @@ function eventPriority(type: InventoryEvent["type"]): number {
   if (isOutgoing(type)) return 2;
   if (type === "sale_expense") return 3;
   return 4;
-}
-
-function accountingDate(primary?: Date, fallback?: Date): Date {
-  if (primary instanceof Date && !Number.isNaN(primary.getTime())) return primary;
-  if (fallback instanceof Date && !Number.isNaN(fallback.getTime())) return fallback;
-  return new Date(0);
 }
 
 function allocateAverageCost(totalCost: bigint, totalQuantity: number, soldQuantity: number): bigint {

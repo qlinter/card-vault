@@ -12,7 +12,7 @@ const { currentReleaseNotes } = require("../lib/release-notes.ts");
 assert.match(version, /^\d+\.\d+\.\d+$/, "package.json version must use x.y.z format");
 assert.equal(packageLock.version, version, "package-lock.json top-level version is stale");
 assert.equal(packageLock.packages?.[""]?.version, version, "package-lock.json root package version is stale");
-assert.equal(packageJson.engines?.node, ">=24 <25", "supported Node.js runtime must remain explicit");
+assert.equal(packageJson.engines?.node, ">=24.15.0 <25", "supported Node.js runtime must remain explicit");
 assert.equal(fs.readFileSync(path.join(rootDir, ".nvmrc"), "utf8").trim(), "24", ".nvmrc must match the supported Node.js major");
 
 for (const readmeName of ["README.md", "README.en.md"]) {

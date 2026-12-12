@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLanguage } from "./language-provider";
+import { studioImageUrl, studioPreviewUrl } from "@/lib/showcase-source";
 import { maxStoredImageBytes } from "@/lib/card-image-limits.js";
 
 type Status = { version: string; assetVersion: string | null; ready: boolean; generating: boolean; candidate: string | null; failure: string | null; hasKey: boolean };
@@ -58,8 +59,6 @@ export function CardStudioPanel({ id }: { id: string }) {
   const lastFailure = reason === "moderation_blocked"
     ? (en ? "Blocked by OpenAI safety review" : "OpenAI 安全审核已拦截") + (requestId ? " · " + requestId : "")
     : reasons[reason] ?? reasons.generation;
-  const image = "/api/studio?image=" + encodeURIComponent(status?.version ?? "");
-  const assetQuery = "&v=" + encodeURIComponent(status?.assetVersion ?? "");
   const discardButton = <button type="button" className="btn btn-secondary" disabled={working} onClick={() => act("discard")}>
     {status?.ready ? (en ? "Keep original image" : "保留原图") : (en ? "Discard preview" : "放弃新图")}
   </button>;
@@ -88,15 +87,15 @@ export function CardStudioPanel({ id }: { id: string }) {
       </details>}
     {error && <span role="alert">{error}</span>}
     {status?.candidate ? <div className="studio-compare">
-      {status.ready && <figure><img src={image + assetQuery} alt={en ? "Current studio image" : "当前展馆图"} />
+      {status.ready && <figure><img src={studioPreviewUrl(status.version, { version: status.assetVersion })} alt={en ? "Current studio image" : "当前展馆图"} />
         <figcaption>{discardButton}</figcaption>
       </figure>}
-      <figure><img src={image + "&candidate=" + status.candidate} alt={en ? "Proposed studio image" : "待采用的展馆图"} />
+      <figure><img src={studioPreviewUrl(status.version, { candidate: status.candidate })} alt={en ? "Proposed studio image" : "待采用的展馆图"} />
         <figcaption>
           <button type="button" className="btn btn-secondary" disabled={working} onClick={() => act("adopt")}>{en ? "Use new image" : "采用新图"}</button>
           {!status.ready && discardButton}
         </figcaption>
       </figure>
-    </div> : status?.ready && <div className="studio-photo-frame"><img className="studio-current-photo" src={"/api/immersive?studio=thumbnail&id=" + encodeURIComponent(id) + assetQuery} alt={en ? "Current studio image" : "当前展馆图"} /></div>}
+    </div> : status?.ready && <div className="studio-photo-frame"><img className="studio-current-photo" src={studioImageUrl(id, true, status.assetVersion)} alt={en ? "Current studio image" : "当前展馆图"} /></div>}
   </section>;
 }

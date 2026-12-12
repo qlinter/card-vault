@@ -1,7 +1,8 @@
 import { cardImageOrder } from "@/lib/card-image-order";
 import Link from "next/link";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
-import { existingStudioFile, studioImageUrl } from "@/lib/studio-images";
+import { existingStudioFile } from "@/lib/studio-images";
+import { studioImageUrl } from "@/lib/showcase-source";
 import { ShowcaseSourceSwitch } from "@/components/showcase-source-switch";
 import { CollectionViewProvider } from "@/components/view-mode-toggle";
 import { ShowcaseViews } from "@/components/showcase-views";

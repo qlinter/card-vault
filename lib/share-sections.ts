@@ -20,6 +20,25 @@ export function normalizeShareSectionLayout(value: unknown): ShareSectionLayout 
   return typeof value === "string" && sectionLayoutIds.has(value) ? (value as ShareSectionLayout) : "editorial";
 }
 
+/** Items already follow the saved card order. Group once, including empty sections. */
+export function storedShareSections(
+  sections: readonly { id: string; title: string; description: string | null; layout: string }[],
+  items: readonly { sectionId: string | null; cardId: string }[]
+): ShareSectionDraft[] {
+  const result = sections.map(section => ({
+    id: section.id,
+    title: section.title,
+    description: section.description ?? "",
+    layout: normalizeShareSectionLayout(section.layout),
+    cardIds: [] as string[]
+  }));
+  const byId = new Map(result.map(section => [section.id, section.cardIds]));
+  for (const { sectionId, cardId } of items) {
+    if (sectionId) byId.get(sectionId)?.push(cardId);
+  }
+  return result;
+}
+
 function text(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }

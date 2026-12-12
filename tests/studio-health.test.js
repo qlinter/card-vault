@@ -17,18 +17,23 @@ test("studio health distinguishes current intact, truncated, missing and histori
   const db = new DatabaseSync(database);
   const bytes = await sharp({ create: { width: 64, height: 64, channels: 3, background: "blue" } }).png().toBuffer();
   try {
-    for (const id of ["ready", "missing", "damaged"]) {
+    for (const id of ["ready", "missing", "damaged", "review"]) {
       db.prepare("INSERT INTO Card(id,playerName,cardTitle,sport) VALUES(?,?,?,'Football')").run(id,id,id);
       const image = { id, path: "/media/" + id + ".png", rotation: 0 };
       db.prepare("INSERT INTO CardImage(id,cardId,path) VALUES(?,?,?)").run(id,id,image.path);
       const name = studioFilename({ id, cardTitle:id, images:[image] });
-      if (id !== "missing") fs.writeFileSync(path.join(studio,name), id === "ready" ? bytes : bytes.subarray(0,55));
+      if (id === "ready" || id === "review") fs.writeFileSync(path.join(studio, name + ".preview"), bytes);
+      if (id === "ready" || id === "damaged") fs.writeFileSync(path.join(studio,name), id === "ready" ? bytes : bytes.subarray(0,55));
     }
   } finally { db.close(); }
   fs.writeFileSync(path.join(studio,"old.png"),bytes);
+  fs.writeFileSync(path.join(studio,"old.png.preview"),bytes);
+  fs.writeFileSync(path.join(studio,"old.png.crop.json"),"{}");
+  fs.mkdirSync(path.join(studio, "folder.png"));
   const result = await inspectStudioHealth(root);
   assert.equal(result.ready,1);
   assert.deepEqual(result.missing.map(c => c.id),["missing"]);
+  assert.deepEqual(result.review.map(c => c.id),["review"]);
   assert.deepEqual(result.damaged.map(c => c.id),["damaged"]);
   assert.deepEqual(result.historical,["old.png"]);
   assert.deepEqual(fs.readFileSync(path.join(studio,"old.png")),bytes);

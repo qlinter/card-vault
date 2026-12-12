@@ -5,29 +5,28 @@ import { useLanguage } from "./language-provider";
 import { ShowcaseImage } from "./showcase-image";
 import { ShowcaseIcon } from "./showcase-icon";
 
-type Image = { id: string; path: string; rotation: number };
-type Props = { cardTitle: string; images: Image[]; activeIndex: number; rotation: number; onSelect: (index: number) => void };
+type Image = { id: string; path: string };
+type Props = { cardTitle: string; images: Image[]; activeIndex: number; rotation: number; onSelect: (index: number) => void; onClose: () => void };
 const MIN_ZOOM = .25;
 const MAX_ZOOM = 5;
 
-export function ShowcaseLightbox({ cardTitle, images, activeIndex, rotation, onSelect }: Props) {
+export function ShowcaseLightbox({ cardTitle, images, activeIndex, rotation, onSelect, onClose }: Props) {
   const { t } = useLanguage();
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [zoomInput, setZoomInput] = useState("100");
   const active = images[activeIndex];
   useEffect(() => {
-    if (!open) return;
+    dialog.current?.showModal();
     const oldOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { document.body.style.overflow = oldOverflow; };
-  }, [open]);
+  }, []);
   useEffect(() => {
     const element = viewport.current;
-    if (element && open) element.scrollTo({ left: Math.max(0, (element.scrollWidth - element.clientWidth) / 2), top: Math.max(0, (element.scrollHeight - element.clientHeight) / 2) });
-  }, [zoom, open, activeIndex]);
+    if (element) element.scrollTo({ left: Math.max(0, (element.scrollWidth - element.clientWidth) / 2), top: Math.max(0, (element.scrollHeight - element.clientHeight) / 2) });
+  }, [zoom, activeIndex]);
   if (!active) return null;
   function changeZoom(value: number) {
     if (!Number.isFinite(value)) return;
@@ -53,12 +52,11 @@ export function ShowcaseLightbox({ cardTitle, images, activeIndex, rotation, onS
     if (event.key === "-") { event.preventDefault(); changeZoom(zoom - .5); }
     if (event.key === "0") { event.preventDefault(); changeZoom(1); }
   }
-  return <>
-    <button type="button" className="showcase-tool showcase-expand" aria-label={t("查看大图")} title={t("查看大图")} onClick={() => { changeZoom(1); dialog.current?.showModal(); setOpen(true); }}><ShowcaseIcon name="expand" /></button>
-    <dialog ref={dialog} className="showcase-lightbox" aria-label={t("卡牌大图")} onClose={() => setOpen(false)} onKeyDown={keyDown}>
+  return (
+    <dialog ref={dialog} className="showcase-lightbox" aria-label={t("卡牌大图")} onClose={onClose} onKeyDown={keyDown}>
       <div className="showcase-lightbox-head"><span className="showcase-lightbox-title">{cardTitle}</span><button type="button" className="showcase-tool" onClick={() => dialog.current?.close()} aria-label={t("关闭大图")}><ShowcaseIcon name="close" /></button></div>
       <div ref={viewport} className="showcase-lightbox-viewport" aria-label={t("大图浏览区域")}>
-        {open ? <div className="showcase-lightbox-canvas" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}><ShowcaseImage key={active.id} src={active.path} alt={cardTitle} rotation={rotation} eager /></div> : null}
+        <div className="showcase-lightbox-canvas" style={{ width: `${zoom * 100}%`, height: `${zoom * 100}%` }}><ShowcaseImage key={active.id} src={active.path} alt={cardTitle} rotation={rotation} eager /></div>
       </div>
       <div className="showcase-lightbox-tools">
         {images.length > 1 ? <div className="showcase-tool-group">
@@ -73,5 +71,5 @@ export function ShowcaseLightbox({ cardTitle, images, activeIndex, rotation, onS
         </div>
       </div>
     </dialog>
-  </>;
+  );
 }

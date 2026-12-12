@@ -53,6 +53,7 @@ const exactTranslations: Record<string, string> = {
   "可设置 1–3600 秒": "Choose 1–3600 seconds",
   "已生成": "Ready",
   "待生成": "Pending",
+  "待确认": "Awaiting review",
   "历史图片": "Historical images",
   "损坏": "Damaged",
   "建立档案": "Archive created",

@@ -33,7 +33,7 @@ async function main() {
   delete env.ELECTRON_RUN_AS_NODE;
   const version = require(development ? path.join(root, "package.json") : path.join(path.dirname(executable), "resources", "app", "package.json")).version;
   const electronVersion = await checkPackagedDesktop(executable, version, { env, userData, playerName: "Native Fixture", query: "Native", args: development ? [root] : [], dataWorkspace, electronVersion: development ? require("electron/package.json").version : undefined });
-  const result = { testedAt: new Date().toISOString(), version, electronVersion, executable, mode: development ? "development" : "packaged", checks: ["desktop-startup", "sandbox-and-preload", "saved-edit-back-to-filter", "repeated-cancel-back-to-filter", ...(dataWorkspace ? ["data-workspace-tabs", "backup-settings-ipc"] : [])], ok: true };
+  const result = { testedAt: new Date().toISOString(), version, electronVersion, executable, mode: development ? "development" : "packaged", checks: ["desktop-startup", "sandbox-and-preload", "saved-edit-back-to-filter", "repeated-cancel-back-to-filter", ...(dataWorkspace ? ["data-workspace-tabs", "backup-settings-ipc", "historical-image-preview", "studio-preview-review"] : [])], ok: true };
   fs.writeFileSync(path.join(logDir, development ? "development-desktop.json" : "packaged-desktop.json"), JSON.stringify(result, null, 2));
   console.log(JSON.stringify(result));
 }

@@ -14,15 +14,14 @@ export const cardSuccessMessages = {
   "history-deleted": "财务记录已删除"
 } as const;
 
-export const shareListSuccessMessages = {
-  created: "分享集已创建。",
-  updated: "分享集已保存。",
-  deleted: "分享集已删除。"
-} as const;
-
 export const shareEditSuccessMessages = {
   created: "分享集已创建。",
   updated: "分享集已保存。"
+} as const;
+
+export const shareListSuccessMessages = {
+  ...shareEditSuccessMessages,
+  deleted: "分享集已删除。"
 } as const;
 
 export function resolveSuccessMessage(

@@ -4,6 +4,7 @@ import {
   cloudflareHeaders,
   cloudflareRobots,
   dropReadme,
+  renderCardPage,
   renderIndex,
   renderNotFound,
   renderPreviewDocument,
@@ -183,4 +184,16 @@ test("large galleries cap the carousel and reveal the complete collection in seg
   assert.equal((html.match(/data-segment-item/g) ?? []).length, cards.length);
   assert.match(html, new RegExp(`data-segment-size="${shareGallerySegmentSize}"`));
   assert.match(html, /显示更多（剩余 7）/);
+});
+
+test("inline and standalone card details share escaped copy but keep their image paths", () => {
+  const card = { ...data.cards[0], description: "A < B & C", images: [
+    { src: "assets/front.png", thumbnailSrc: "assets/front.png", width: 64, height: 96 }
+  ] };
+  const gallery = { ...data, cards: [card] };
+  const inline = renderPreviewDocument(gallery).split('data-preview-detail="card-1"')[1];
+  const page = renderCardPage(gallery, card);
+  for (const html of [inline, page]) assert.ok(html.includes("<p>A &lt; B &amp; C</p>"));
+  assert.ok(inline.includes('src="assets/front.png"'));
+  assert.ok(page.includes('src="../assets/front.png"'));
 });

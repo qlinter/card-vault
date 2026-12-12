@@ -5,19 +5,14 @@ import { normalizeCustom, normalizeCustomProviders, normalizeSettings, publicAiS
 import type { CoreAiProvider, CoreAiSettings, CoreAiSettingsDraft, CoreOpenAISettings, CoreMiniMaxSettings, CoreDeepSeekSettings, CoreCustomSettings, CorePublicAiSettings } from "./ai-settings-core.js";
 
 export type AiProvider = CoreAiProvider;
-export type OpenAIProviderSettings = CoreOpenAISettings;
-export type MiniMaxProviderSettings = CoreMiniMaxSettings;
-export type DeepSeekProviderSettings = CoreDeepSeekSettings;
-export type CustomProviderSettings = CoreCustomSettings;
-export type AiSettingsFile = CoreAiSettings;
 export type PublicAiSettings = CorePublicAiSettings;
 export type PublicCustomProviderSettings = PublicAiSettings["customProviders"][number];
 export type AiSettingsDraft = CoreAiSettingsDraft;
 export type ActiveAiSettings = { proxy?: AiProxySettings } & (
-  | ({ provider: "openai" } & OpenAIProviderSettings)
-  | ({ provider: "minimax" } & MiniMaxProviderSettings)
-  | ({ provider: "deepseek" } & DeepSeekProviderSettings)
-  | ({ provider: "custom" } & CustomProviderSettings));
+  | ({ provider: "openai" } & CoreOpenAISettings)
+  | ({ provider: "minimax" } & CoreMiniMaxSettings)
+  | ({ provider: "deepseek" } & CoreDeepSeekSettings)
+  | ({ provider: "custom" } & CoreCustomSettings));
 
 function loadSettingsFile(): AiSettingsDraft {
   const configPath = process.env.CARD_VAULT_AI_CONFIG_PATH;
@@ -29,12 +24,12 @@ function loadSettingsFile(): AiSettingsDraft {
   }
 }
 
-function parseRuntimeCustomProviders(): CustomProviderSettings[] | undefined {
+function parseRuntimeCustomProviders(): CoreCustomSettings[] | undefined {
   const raw = process.env.CARD_VAULT_CUSTOM_AI_PROFILES_JSON;
   if (raw === undefined) return undefined;
   try {
     const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? normalizeCustomProviders(parsed as Array<Partial<CustomProviderSettings>>) : [];
+    return Array.isArray(parsed) ? normalizeCustomProviders(parsed as Array<Partial<CoreCustomSettings>>) : [];
   } catch {
     return [];
   }
@@ -46,7 +41,7 @@ function runtimeProxySettings(): Partial<AiProxySettings> | undefined {
   try { return JSON.parse(raw) as Partial<AiProxySettings>; } catch { throw new Error("AI 代理环境配置不是有效的 JSON。"); }
 }
 
-function getAiSettingsFile(): AiSettingsFile {
+function getAiSettingsFile(): CoreAiSettings {
   const fileSettings = normalizeSettings(loadSettingsFile());
   const provider = process.env.CARD_VAULT_AI_PROVIDER || fileSettings.provider;
   const runtimeCustomProviders = parseRuntimeCustomProviders();
@@ -88,7 +83,7 @@ function getAiSettingsFile(): AiSettingsFile {
   });
 }
 
-function activeAiSettings(settings: AiSettingsFile): ActiveAiSettings {
+function activeAiSettings(settings: CoreAiSettings): ActiveAiSettings {
   if (settings.provider === "custom") {
     const active = settings.customProviders.find((item) => item.id === settings.activeCustomId) ?? settings.customProviders[0];
     return { provider: "custom", ...normalizeCustom(active, settings.activeCustomId || "custom-1"), proxy: settings.proxy };

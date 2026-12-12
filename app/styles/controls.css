@@ -546,8 +546,6 @@ textarea {
   padding: 0.85rem;
 }
 
-.financial-form .field-help { color: var(--muted-ink); font-size: var(--text-xs); line-height: 1.4; }
-
 .financial-form textarea {
   min-height: 70px;
 }

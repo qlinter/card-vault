@@ -1,7 +1,7 @@
-import { isOutgoing } from "./financial-history.ts";
+import { accountingDate } from "./financial-business-day.ts";
 import { createPortfolioHistoryCursor } from "./portfolio-history-cursor.ts";
 import { isOwnedCollectionStatus } from "./card-stats.ts";
-import { minorMoneyToNumber, normalizeCurrency, selectLatestValuation } from "./financial-history.ts";
+import { isOutgoing, minorMoneyToNumber, normalizeCurrency, selectLatestValuation } from "./financial-history.ts";
 import { roundPortfolioValue as money } from "./portfolio-number.ts";
 import type { PortfolioCardRecord } from "./portfolio-analysis-types.ts";
 import { calculatePositions } from "./position-accounting.ts";
@@ -10,31 +10,21 @@ import type { PortfolioCardFacts } from "./portfolio-analysis-statistics.ts";
 const DAY_MS = 86_400_000;
 
 function recordDate(record: { occurredAt?: Date; createdAt?: Date }): Date {
-  if (record.occurredAt instanceof Date && !Number.isNaN(record.occurredAt.getTime())) return record.occurredAt;
-  if (record.createdAt instanceof Date && !Number.isNaN(record.createdAt.getTime())) return record.createdAt;
-  return new Date(0);
+  return accountingDate(record.occurredAt, record.createdAt);
 }
 
-function cardExistedAt(card: PortfolioCardRecord, at: Date): boolean {
-  const hasBusinessRecord = card.transactions.some((record) => recordDate(record).getTime() <= at.getTime())
-    || card.expenses.some((record) => recordDate(record).getTime() <= at.getTime())
-    || card.valuations.some((record) => record.valuedAt.getTime() <= at.getTime());
-  return hasBusinessRecord || !(card.createdAt instanceof Date) || card.createdAt.getTime() <= at.getTime();
-}
-
-function historicalQuantity(card: PortfolioCardRecord, _currency: string, at: Date): number {
-  const transactions = card.transactions.filter((transaction) =>
-    recordDate(transaction).getTime() <= at.getTime()
-  );
-  if (transactions.length > 0) {
-    return Math.max(0, transactions.reduce((quantity, transaction) =>
-      quantity + (isOutgoing(transaction.kind) ? -1 : 1) * (transaction.quantity ?? 1), 0));
+function historicalQuantity(card: PortfolioCardRecord, at: Date): number {
+  if (!card.transactions.length) {
+    return isOwnedCollectionStatus(card.collectionStatus) ? Math.max(0, card.holdingQuantity ?? 1) : 0;
   }
-  if (card.transactions.length > 0 || !isOwnedCollectionStatus(card.collectionStatus)) return 0;
-  return Math.max(0, card.holdingQuantity ?? 1);
+  let quantity = 0;
+  for (const row of card.transactions) {
+    if (recordDate(row) <= at) quantity += (isOutgoing(row.kind) ? -1 : 1) * (row.quantity ?? 1);
+  }
+  return Math.max(0, quantity);
 }
 
-export type PortfolioValuationTotal = {
+type PortfolioValuationTotal = {
   currency: string;
   value: number;
   valuedCardCount: number;
@@ -43,11 +33,10 @@ export type PortfolioValuationTotal = {
 export function portfolioValuationTotalsAt(cards: PortfolioCardRecord[], at: Date): PortfolioValuationTotal[] {
   const totals = new Map<string, PortfolioValuationTotal>();
   for (const card of cards) {
-    if (!cardExistedAt(card, at)) continue;
     const valuation = selectLatestValuation(card.valuations.filter((item) => item.valuedAt.getTime() <= at.getTime()));
     if (!valuation) continue;
     const currency = normalizeCurrency(valuation.currency);
-    const quantity = historicalQuantity(card, currency, at);
+    const quantity = historicalQuantity(card, at);
     if (quantity <= 0) continue;
     const current = totals.get(currency) ?? { currency, value: 0, valuedCardCount: 0 };
     current.value = money(current.value + minorMoneyToNumber(valuation.amountMinor, currency) * quantity);
@@ -57,7 +46,7 @@ export function portfolioValuationTotalsAt(cards: PortfolioCardRecord[], at: Dat
   return [...totals.values()].sort((left, right) => left.currency.localeCompare(right.currency));
 }
 
-export type PortfolioValuationChangeCurrency = {
+type PortfolioValuationChangeCurrency = {
   currency: string;
   currentValue: number;
   baselineValue: number;
@@ -99,11 +88,7 @@ function monthCutoff(month: string, asOf: Date): Date {
   return new Date(Date.UTC(year, monthNumber, 1) - 1);
 }
 
-export function buildPortfolioFinancialHistory(
-  cards: PortfolioCardRecord[],
-  asOf = new Date(),
-  startMonth?: string
-): PortfolioFinancialHistoryPoint[] {
+export function firstHistoryMonth(cards: PortfolioCardRecord[], asOf: Date): string | null {
   let earliest = Infinity;
   const includeDate = (date: Date) => {
     const time = date.getTime();
@@ -114,9 +99,16 @@ export function buildPortfolioFinancialHistory(
     for (const row of card.expenses) includeDate(recordDate(row));
     for (const row of card.valuations) includeDate(row.valuedAt);
   }
-  if (earliest === Infinity && !startMonth) return [];
+  return earliest === Infinity ? null : new Date(earliest).toISOString().slice(0, 7);
+}
 
-  const firstMonth = startMonth ?? new Date(earliest).toISOString().slice(0, 7);
+export function buildPortfolioFinancialHistory(
+  cards: PortfolioCardRecord[],
+  asOf = new Date(),
+  startMonth?: string
+): PortfolioFinancialHistoryPoint[] {
+  const firstMonth = startMonth ?? firstHistoryMonth(cards, asOf);
+  if (!firstMonth) return [];
   const lastMonth = asOf.toISOString().slice(0, 7);
   const months: string[] = [];
   for (let month = firstMonth; month <= lastMonth; month = nextMonth(month)) months.push(month);
@@ -127,8 +119,8 @@ export function buildPortfolioFinancialHistory(
     const totals = new Map<string, PortfolioFinancialHistoryCurrency>();
     const coverage = new Map<string, { currency: string; active: number; valued: number; costKnown: number }>();
     for (const [index, card] of cards.entries()) {
+      // An empty cursor has no position until a trade, expense or quote reaches this cutoff.
       const { positions, valuations } = cursors[index](at);
-      if (!cardExistedAt(card, at)) continue;
       for (const position of positions) {
         const fallbackQuantity = card.transactions.length === 0 && isOwnedCollectionStatus(card.collectionStatus)
           ? Math.max(0, card.holdingQuantity ?? 1)

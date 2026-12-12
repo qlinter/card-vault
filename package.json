@@ -1,10 +1,10 @@
 {
   "name": "card-vault",
-  "version": "1.7.2",
+  "version": "1.7.3",
   "private": true,
   "packageManager": "npm@11.9.0",
   "engines": {
-    "node": ">=24 <25"
+    "node": ">=24.15.0 <25"
   },
   "description": "Local desktop app for managing and showcasing sports cards.",
   "author": "QL",
@@ -91,14 +91,16 @@
   },
   "overrides": {
     "@prisma/config": { "effect": "3.22.5" },
-    "minimatch@^9": "11.0.5",
-    "minimatch@^10": "11.0.5",
-    "node-gyp": { "tinyglobby": "$tinyglobby" },
+    "minimatch@^9": "11.0.12",
+    "minimatch@^10": "11.0.12",
+    "app-builder-lib": { "tar": "8.1.7" },
+    "node-gyp": { ".": "13.2.0", "tinyglobby": "$tinyglobby" },
     "@typescript-eslint/typescript-estree": { "tinyglobby": "$tinyglobby" },
     "brace-expansion@^5.0.0": "5.0.12",
     "deepmerge-ts": "8.0.0",
     "exceljs": {
-      "uuid": "11.1.1"
+      "uuid": "11.1.1",
+      "unzipper": "0.12.5"
     }
   },
   "build": {

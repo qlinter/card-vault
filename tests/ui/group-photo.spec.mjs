@@ -73,7 +73,7 @@ test("a face-only PNG includes a selection beyond the wall limit and supports cr
     await page.mouse.move(cx,cy); await page.mouse.down(); await page.mouse.move(cx+6,cy+4); await page.mouse.up();
     expect((await frame.boundingBox()).x-beforeMove.x).toBeCloseTo(6,0);
     const savedFrame = await frame.getAttribute("style");
-    await page.getByRole("button",{name:"保存裁切"}).click();
+    await page.getByRole("button",{name:"保存较准"}).click();
     await expect(page.getByText("已较准",{exact:true})).toHaveCount(1);
     await page.reload();
     await page.getByLabel("构图").selectOption("mosaic");
@@ -122,7 +122,7 @@ test("a saved gallery crop can be reset and an old editor cannot overwrite a rep
   const portrait = await readFile("public/studio-style/portrait.png"), landscape = await readFile("public/studio-style/landscape.png");
   let remove = await installStudioPhoto("ui-card-1",portrait);
   const edit = page.getByRole("button",{name:"较准页面"});
-  const save = page.getByRole("button",{name:"保存裁切"});
+  const save = page.getByRole("button",{name:"保存较准"});
   const saved = page.getByText("已较准",{exact:true});
   const open = async () => {
     await page.goto(pathToEditor);
@@ -139,22 +139,22 @@ test("a saved gallery crop can be reset and an old editor cannot overwrite a rep
     const selection = await stale.locator(".group-photo-heading small").innerText();
     await stale.getByLabel("构图").selectOption("mosaic");
     await stale.getByRole("button",{name:"较准页面"}).click();
-    await expect(stale.getByRole("button",{name:"保存裁切"})).toBeEnabled();
+    await expect(stale.getByRole("button",{name:"保存较准"})).toBeEnabled();
     await page.getByRole("button",{name:"调整下边",exact:true}).press("ArrowUp");
     await page.route("**/api/studio/crop", route => route.fulfill({status:503}),{times:1});
     await save.click();
     await expect(page.locator(".group-calibration").getByRole("alert")).toContainText("裁切保存失败");
     await save.click();
     await expect(saved).toBeVisible();
-    await stale.getByRole("button",{name:"保存裁切"}).click();
+    await stale.getByRole("button",{name:"保存较准"}).click();
     await expect(stale.locator(".group-calibration [role=alert]")).toContainText("其他窗口");
     await stale.getByRole("button",{name:"载入最新裁切"}).click();
     await expect(stale.getByRole("button",{name:"恢复自动"})).toBeVisible();
-    await expect(stale.getByRole("button",{name:"保存裁切"})).toBeEnabled();
+    await expect(stale.getByRole("button",{name:"保存较准"})).toBeEnabled();
     await expect(stale.getByLabel("构图")).toHaveValue("mosaic");
     await expect(stale.getByRole("searchbox")).toHaveValue("Jordan");
     await expect(stale.locator(".group-photo-heading small")).toHaveText(selection);
-    await stale.getByRole("button",{name:"保存裁切"}).click();
+    await stale.getByRole("button",{name:"保存较准"}).click();
     await expect(stale.locator(".group-calibration")).toHaveCount(0);
     await stale.close();
     await open();
@@ -278,7 +278,7 @@ test("filtered owner selection uses only an accepted studio image and downloads 
     await expect(generate).toBeEnabled();
     await page.getByRole("button", {name:"较准页面"}).click();
     await page.getByRole("button",{name:"调整下边",exact:true}).press("ArrowUp");
-    await page.getByRole("button",{name:"保存裁切"}).click();
+    await page.getByRole("button",{name:"保存较准"}).click();
     for (const mode of ["mosaic","wall","tiers","stage"]) {
       await page.getByLabel("构图").selectOption(mode);
       await expect(list.getByText("已较准",{exact:true})).toBeVisible();

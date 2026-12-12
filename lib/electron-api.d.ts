@@ -2,6 +2,8 @@ import type { AiSettingsDraft, PublicAiSettings } from "./ai-settings";
 
 type DesktopMediaFile = { type: string; path: string };
 
+type StudioHealthCard = { id: string; title: string };
+
 type DesktopDataHealth = {
   ok: boolean;
   checkedAt: string;
@@ -12,7 +14,7 @@ type DesktopDataHealth = {
   missingFiles: DesktopMediaFile[];
   orphanFiles: DesktopMediaFile[];
   issues: string[];
-  studio?: { ready: number; missing: {id: string; title: string}[]; damaged: {id: string; title: string}[]; historical: string[] };
+  studio?: { ready: number; missing: StudioHealthCard[]; review: StudioHealthCard[]; damaged: StudioHealthCard[]; historical: string[] };
 };
 
 type DesktopStorageProgress = {

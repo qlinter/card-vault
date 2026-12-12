@@ -19,3 +19,10 @@ export function transactionDate(date: Date, today = localBusinessDay()): Date {
   if (day > today.getTime()) throw new Error("交易日期不能晚于今天。");
   return new Date(day);
 }
+
+// Legacy records may only have a creation timestamp.
+export function accountingDate(primary?: Date, fallback?: Date): Date {
+  if (primary instanceof Date && !Number.isNaN(primary.getTime())) return primary;
+  if (fallback instanceof Date && !Number.isNaN(fallback.getTime())) return fallback;
+  return new Date(0);
+}

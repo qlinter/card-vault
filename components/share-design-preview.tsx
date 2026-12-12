@@ -2,24 +2,15 @@
 
 import { UiText, UiElement } from "@/components/ui-text";
 import { useMemo, useState, type CSSProperties } from "react";
-import type { ShareCardDraft, SharePickerCard } from "@/components/share-card-picker";
-import type { ShareThemeValues } from "@/lib/share-theme-domain";
+import type { ShareGalleryEditorProps } from "./share-gallery-editor-types";
 import { sharePreviewSandboxPolicy } from "@/lib/share-preview-policy";
 import { getSharePreviewDevice, sharePreviewDevices, type SharePreviewDeviceId } from "@/lib/share-preview-devices";
 import { renderPreviewDocument } from "@/lib/share-export-render";
-import { toPublicExportCard } from "@/lib/share-export-data";
+import { previewCover, previewImage, toPublicExportCard } from "@/lib/share-export-data";
 import type { ExportData } from "@/lib/share-export-types";
-import type { SharePresentation } from "@/lib/share-presentation";
-import type { ShareSectionDraft } from "@/lib/share-sections";
-import { shareThemeBackgroundPath, type ShareThemeId } from "@/lib/share-themes";
+import { shareThemeBackgroundPath } from "@/lib/share-themes";
 
-type ShareDesignPreviewProps = {
-  theme: ShareThemeId;
-  presentation: SharePresentation;
-  values: ShareThemeValues;
-  sections: ShareSectionDraft[];
-  cards: SharePickerCard[];
-  drafts: Record<string, ShareCardDraft>;
+type ShareDesignPreviewProps = Pick<ShareGalleryEditorProps, "theme" | "presentation" | "values" | "sections" | "cards" | "drafts"> & {
   coverImagePath: string;
   backgroundImagePath: string;
 };
@@ -42,17 +33,9 @@ export function ShareDesignPreview({
       return toPublicExportCard({
         item: { card, displayTitle: draft?.displayTitle, displayDescription: draft?.displayDescription },
         href: `#card-${card.id}`,
-        images: card.imagePath ? [{
-          src: card.imagePath,
-          thumbnailSrc: card.imagePath,
-          width: 0,
-          height: 0,
-          rotation: card.imageRotation,
-          sourceRotation: card.imageRotation
-        }] : []
+        images: card.imagePath ? [previewImage(card.imagePath, card.imageRotation)] : []
       });
     });
-    const firstImage = exportCards.find(card => card.images.length)?.images[0];
     const data: ExportData = {
       title: values.title || "未命名展馆",
       theme,
@@ -62,12 +45,11 @@ export function ShareDesignPreview({
       themeNarrative: values.themeNarrative || null,
       themeHighlights: values.themeHighlights || null,
       groupNotes: values.groupNotes || null,
-      coverImage: coverImagePath ? coverImagePath : firstImage?.src ?? null,
-      coverRotation: coverImagePath ? 0 : firstImage?.rotation ?? 0,
+      ...previewCover(coverImagePath, exportCards),
       backgroundImage: backgroundImagePath ? backgroundImagePath : shareThemeBackgroundPath(theme),
       generatedAt: new Date(0).toISOString(),
       mode: "static",
-      sections: sections.map((section) => ({ ...section })),
+      sections,
       cards: exportCards
     };
     return renderPreviewDocument(data);

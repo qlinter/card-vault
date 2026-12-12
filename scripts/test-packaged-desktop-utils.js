@@ -4,6 +4,48 @@ const path = require("node:path");
 const { _electron: electron } = require("@playwright/test");
 const { signInTestPage } = require("./test-account-helpers");
 
+async function checkHistoricalImages(window, userData) {
+  const data = path.join(userData, "data");
+  const folder = path.join(data, "studio-images");
+  fs.mkdirSync(folder, { recursive: true });
+  const names = ["history-1.png", "history-2 #.png"];
+  const preview = require("../lib/studio-file").studioFilename({
+    id: "native-fixture", cardTitle: "Packaged desktop fixture",
+    images: [{ id: "native-image", path: "/media/native-fixture.png", rotation: 0 }]
+  }) + ".preview";
+  const created = [];
+  try {
+    for (const name of [...names, preview]) {
+      const file = path.join(folder, name);
+      fs.copyFileSync(path.join(data, "uploads", "native-fixture.png"), file, fs.constants.COPYFILE_EXCL);
+      created.push(file);
+    }
+    const url = new URL("/settings/data", window.url()).href;
+    await window.goto(url, { waitUntil: "networkidle" });
+    await window.getByRole("button", { name: "检查数据健康" }).click();
+    await window.locator(".health-result summary").filter({ hasText: "AI 展馆图" }).click();
+    const link = window.getByRole("link", { name: names[1], exact: true });
+    await link.click();
+    const dialog = window.getByRole("dialog");
+    for (const name of [names[1], names[0]]) {
+      const image = dialog.getByRole("img", { name, exact: true });
+      await image.evaluate(img => img.decode());
+      assert.equal(await image.getAttribute("src"), "/api/studio?image=" + encodeURIComponent(name));
+      if (name === names[1]) await window.keyboard.press("ArrowLeft");
+    }
+    await window.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    assert.equal(window.url(), url);
+    assert.ok(await link.isVisible());
+    const review = window.locator(".health-result p").filter({ hasText: "待确认" }).getByRole("link", { name: "Packaged desktop fixture" });
+    await review.click();
+    await window.waitForURL("**/cards/native-fixture/edit#studio-image");
+    await window.locator("#studio-image").getByRole("button", { name: "采用新图" }).waitFor();
+  } finally {
+    for (const file of created) fs.rmSync(file, { force: true });
+  }
+}
+
 async function checkPackagedDesktop(executable, version, { env, userData, playerName, query, args = [], electronVersion, dataWorkspace = false }) {
   const logPath = path.join(userData, "logs", "desktop.log");
   const offset = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8").length : 0;
@@ -59,6 +101,7 @@ async function checkPackagedDesktop(executable, version, { env, userData, player
         await window.getByRole("link", { name: label, exact: true }).click();
         await window.getByTestId(testId).waitFor();
       }
+      await checkHistoricalImages(window, userData);
     }
     return runtimeVersion;
   } finally { await desktop.close(); }

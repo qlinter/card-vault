@@ -6,9 +6,9 @@ Card Vault 是本地优先的 Windows 球星卡收藏管理应用，基于 Next.
 
 ## 当前版本
 
-当前源码版本为 `1.7.2`。展馆图手动上传等同版本更新的验收和发布状态见 [v1.7.2 版本说明](./docs/release-v1.7.2.md)。
+当前源码版本为 `1.7.3`。历史展馆图预览、合影较准和维护改动见 [v1.7.3 版本说明](./docs/release-v1.7.3.md)。
 
-在 [v1.7.2 下载页](https://github.com/qlinter/card-vault/releases/tag/v1.7.2) 获取 Windows x64 安装包 `card-vault-1.7.2-setup.exe`、便携包 `card-vault-1.7.2-portable.zip` 及 SHA-256 校验清单。本版未签名。
+已发布的 Windows 版本为 v1.7.2。在 [v1.7.2 下载页](https://github.com/qlinter/card-vault/releases/tag/v1.7.2) 获取 Windows x64 安装包 `card-vault-1.7.2-setup.exe`、便携包 `card-vault-1.7.2-portable.zip` 及 SHA-256 校验清单。该版本未签名。
 
 ## 主要能力
 
@@ -22,7 +22,7 @@ Card Vault 是本地优先的 Windows 球星卡收藏管理应用，基于 Next.
 
 ## 本地启动
 
-使用 Node.js 24 和项目锁文件：
+使用 Node.js 24.x（最低 24.15.0）和项目锁文件：
 
 ```powershell
 npm ci

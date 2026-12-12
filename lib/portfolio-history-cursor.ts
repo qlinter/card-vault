@@ -1,10 +1,10 @@
+import { accountingDate } from "./financial-business-day.ts";
 import { calculatePositions, type CurrencyPosition } from "./position-accounting.ts";
 import { normalizeCurrency } from "./financial-history.ts";
 import type { PortfolioCardRecord } from "./portfolio-analysis-types.ts";
 
 function time(row: { occurredAt?: Date; createdAt?: Date }) {
-  if (row.occurredAt instanceof Date && Number.isFinite(row.occurredAt.getTime())) return row.occurredAt.getTime();
-  return row.createdAt instanceof Date && Number.isFinite(row.createdAt.getTime()) ? row.createdAt.getTime() : 0;
+  return accountingDate(row.occurredAt, row.createdAt).getTime();
 }
 
 // Request-local chronological cursor. Reuse balances only while inventory facts

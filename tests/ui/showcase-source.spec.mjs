@@ -75,6 +75,7 @@ test("card editor preserves the accepted image until an owner adopts its current
     db.prepare("INSERT INTO CardImage(id,cardId,path) VALUES(?,?,?)").run("studio-review-front", id, "/media/ui-card-1.webp");
   });
   const status = async () => (await request.get(endpoint + "?id=" + id)).json();
+  const inventory = async () => (await request.get(endpoint)).json();
   const { version } = await status();
   const folder = path.join(path.dirname(uiDatabasePath), "studio-images");
   const accepted = path.join(folder, version), preview = accepted + ".preview";
@@ -155,14 +156,20 @@ test("card editor preserves the accepted image until an owner adopts its current
     await proposed.getByRole("button", { name: "放弃新图" }).click();
     await expect(proposed).toHaveCount(0);
     expect(await status()).toMatchObject({ ready: false, candidate: null });
+    const pending = await inventory();
+    expect(pending.pending).toContain(id);
     const jpeg = await sharp(after).jpeg().toBuffer();
     await picker.setInputFiles({ name: "manual.jpg", mimeType: "image/jpeg", buffer: jpeg });
     await expect(proposed).toBeVisible();
     expect((await status()).ready).toBe(false);
+    const awaitingReview = await inventory();
+    expect(awaitingReview.ready).toBe(pending.ready);
+    expect(awaitingReview.pending).not.toContain(id);
     await panel.getByRole("button", { name: "采用新图" }).click();
     await expect(proposed).toHaveCount(0);
     await expect(panel.getByRole("img", { name:"当前展馆图" })).toBeVisible();
     expect((await status()).failure).toBeNull();
+    expect((await inventory()).ready).toBe(pending.ready + 1);
     const shown = await request.get("/api/immersive?studio=png&id=" + id);
     expect(shown.ok()).toBe(true);
     expect(await shown.body()).toEqual(await readFile(accepted));

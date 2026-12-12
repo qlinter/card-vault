@@ -1,6 +1,5 @@
 import { currentFinancialCutoff } from "./financial-business-day.ts";
-import { isOutgoing } from "./financial-history.ts";
-import { normalizeCurrency } from "./financial-history.ts";
+import { isOutgoing, normalizeCurrency } from "./financial-history.ts";
 import { convertMoney, paymentComponents, type FinancialHistory, type FinancialConfig, type FxRate, type MoneyComponent } from "./financial-currency.ts";
 import { projectValuations } from "./financial-valuation-projection.ts";
 export * from "./financial-currency.ts";

@@ -156,6 +156,12 @@ async function main() {
       throw new Error("Showcase page still contains the removed browsing heading.");
     }
 
+    for (const [resource, message] of [["drafts", "草稿编号无效。"], ["templates", "模板编号无效。"], ["queue", "待处理项编号无效。"]]) {
+      const invalid = await fetch(`${baseUrl}/api/card-entry/${resource}/bad%20id`, { method: "DELETE" });
+      if (invalid.status !== 400 || (await invalid.json()).error !== message) {
+        throw new Error(`Unexpected invalid ID response for ${resource}.`);
+      }
+    }
     const templateResponse = await fetch(`${baseUrl}/api/card-entry/templates`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

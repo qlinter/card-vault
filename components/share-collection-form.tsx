@@ -1,7 +1,8 @@
-import { existingStudioFile, studioImageUrl } from "@/lib/studio-images";
+import { existingStudioFile } from "@/lib/studio-images";
+import { studioImageUrl } from "@/lib/showcase-source";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
 import { ShowcaseSourceSwitch } from "./showcase-source-switch";
-import { ShareCollection, ShareCollectionItem, ShareSection } from "@prisma/client";
+import type { ShareCollectionItem } from "@prisma/client";
 import type { ShareCatalogCard } from "@/lib/share-card-catalog";
 import { homeThumbnailPublicPath } from "@/lib/card-thumbnail-core.js";
 import { SharePickerCard } from "@/components/share-card-picker";
@@ -9,22 +10,15 @@ import { ShareCollectionWizard } from "@/components/share-collection-wizard";
 import { toShareThemeCard } from "@/lib/share-theme-domain";
 import { normalizeShareTheme } from "@/lib/share-themes";
 import { parseSharePresentation, sanitizeSharePresentationCards } from "@/lib/share-presentation";
-import { type ShareSectionDraft } from "@/lib/share-sections";
+import { storedShareSections } from "@/lib/share-sections";
 import { scoutIdentity } from "@/lib/scout-identity";
-import { shareEditVersion } from "@/lib/share-write-guards";
+import { shareEditVersion, type EditableShare } from "@/lib/share-write-guards";
 import type { PersistentFormAction } from "./persistent-form";
-
-type ShareWithItems =
-  | (ShareCollection & {
-      items: Array<ShareCollectionItem & { card: ShareCatalogCard }>;
-      sections: ShareSection[];
-    })
-  | null;
 
 type ShareCollectionFormProps = {
   action: PersistentFormAction;
   cards: ShareCatalogCard[];
-  share?: ShareWithItems;
+  share?: EditableShare | null;
   error?: string;
 };
 
@@ -32,7 +26,7 @@ function value(input: string | null | undefined, fallback = ""): string {
   return input ?? fallback;
 }
 
-function toPickerCard(studio: boolean, card: ShareCatalogCard, item: (ShareCollectionItem & { card: ShareCatalogCard }) | undefined): SharePickerCard {
+function toPickerCard(studio: boolean, card: ShareCatalogCard, item?: ShareCollectionItem): SharePickerCard {
   return {
     ...toShareThemeCard(card),
     visibility: card.visibility,
@@ -55,20 +49,6 @@ export async function ShareCollectionForm({ action, cards, share, error }: Share
     parseSharePresentation(share?.presentationConfig),
     share?.items.map((item) => item.cardId) ?? []
   );
-  const sectionItems = new Map<string, string[]>();
-  for (const item of share?.items ?? []) {
-    if (item.sectionId) {
-      sectionItems.set(item.sectionId, [...(sectionItems.get(item.sectionId) ?? []), item.cardId]);
-    }
-  }
-  const storedSections: ShareSectionDraft[] = (share?.sections ?? []).map((section) => ({
-    id: section.id,
-    title: section.title,
-    description: value(section.description),
-    layout: section.layout === "rail" || section.layout === "grid" ? section.layout : "editorial",
-    cardIds: sectionItems.get(section.id) ?? []
-  }));
-  const initialSections = storedSections;
 
   return (
     <><ShowcaseSourceSwitch studio={studio} guest={false} />
@@ -88,7 +68,7 @@ export async function ShareCollectionForm({ action, cards, share, error }: Share
         coverImagePath: value(share?.coverImagePath),
         backgroundImagePath: value(share?.backgroundImagePath),
         presentation,
-        sections: initialSections
+        sections: share ? storedShareSections(share.sections, share.items) : []
       }}
       error={error}
     /></>

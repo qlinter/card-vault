@@ -4,7 +4,7 @@ import { createHash } from "crypto";
 import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import packageJson from "@/package.json";
-import { toPublicExportCard } from "@/lib/share-export-data";
+import { publicationContent, toPublicExportCard } from "@/lib/share-export-data";
 import {
   cloudflareHeaders,
   cloudflareRobots,
@@ -26,9 +26,7 @@ import {
   ShareExportResult
 } from "@/lib/share-export-types";
 import { getShareBackgroundsDir, getShareCoversDir, getUploadsDir, resolveDataDir } from "@/lib/storage-paths";
-import { normalizeShareTheme, shareThemeBackgroundPath } from "@/lib/share-themes";
-import { parseSharePresentation, sanitizeSharePresentationCards } from "@/lib/share-presentation";
-import { normalizeShareSectionLayout } from "@/lib/share-sections";
+import { shareThemeBackgroundPath } from "@/lib/share-themes";
 import {
   createShareExportImageVariants,
   shareExportBackgroundMaxWidth,
@@ -60,7 +58,7 @@ function safeFileName(value: string): string {
 }
 
 function uniquePageHref(directory: string, value: string, index: number, used: Set<string>): string {
-  const base = slugify(value, "") || `page-${index + 1}`;
+  const base = slugify(value, directory === "cards" ? "share" : `page-${index + 1}`);
   let slug = base;
   let duplicateIndex = 2;
   while (used.has(slug)) {
@@ -109,19 +107,11 @@ export async function exportShareCollection(
   let imageCount = 0;
   let coverImage: string | null = null;
   let backgroundImage: string | null = null;
-  const theme = normalizeShareTheme(collection.theme);
-  const sortedItems = [...collection.items].sort((a, b) => a.sortOrder - b.sortOrder);
+  const content = publicationContent(collection);
 
-  for (const [cardIndex, item] of sortedItems.entries()) {
+  for (const [cardIndex, item] of collection.items.entries()) {
     const card = item.card;
-    const cardSlugBase = slugify(`${card.playerName}-${card.cardTitle}`) || `card-${cardIndex + 1}`;
-    let cardSlug = cardSlugBase;
-    let duplicateIndex = 2;
-    while (cardFileNames.has(cardSlug)) {
-      cardSlug = `${cardSlugBase}-${duplicateIndex}`;
-      duplicateIndex += 1;
-    }
-    cardFileNames.add(cardSlug);
+    const href = uniquePageHref("cards", card.playerName + "-" + card.cardTitle, cardIndex, cardFileNames);
     const images: ExportCard["images"] = [];
 
     const studio = preferStudio ? await existingStudioFile(card) : null;
@@ -169,13 +159,7 @@ export async function exportShareCollection(
       }
     }
 
-    cards.push(
-      toPublicExportCard({
-        item,
-        href: `cards/${cardSlug}.html`,
-        images
-      })
-    );
+    cards.push(toPublicExportCard({ item, href, images }));
   }
 
   if (collection.coverImagePath?.startsWith("/share-covers/")) {
@@ -196,7 +180,7 @@ export async function exportShareCollection(
 
   const customBackground = collection.backgroundImagePath?.startsWith("/share-backgrounds/") ? collection.backgroundImagePath : null;
   const backgroundSource = customBackground ? backgroundSourcePath(customBackground)
-    : path.join(process.cwd(), "public", shareThemeBackgroundPath(theme).replace(/^\/+/, ""));
+    : path.join(process.cwd(), "public", shareThemeBackgroundPath(content.theme).replace(/^\/+/, ""));
   if (fs.existsSync(backgroundSource)) {
     const optimized = await createShareExportImageVariants({
       sourcePath: backgroundSource, targetDirectory: imageDir, baseName: customBackground ? "background" : "theme-background",
@@ -218,28 +202,14 @@ export async function exportShareCollection(
   }
 
   const data: ExportData = {
-    title: collection.title,
-    theme,
-    presentation: sanitizeSharePresentationCards(
-      parseSharePresentation(collection.presentationConfig),
-      cards.map((card) => card.id)
-    ),
-    subtitle: collection.subtitle,
-    description: collection.description,
-    themeNarrative: collection.themeNarrative,
-    themeHighlights: collection.themeHighlights,
-    groupNotes: collection.groupNotes,
+    ...content,
     coverImage,
     coverRotation: 0,
     backgroundImage,
     generatedAt: new Date().toISOString(),
     mode,
-    sections: collection.sections.map((section, index) => ({
-      id: section.id,
-      title: section.title,
-      description: section.description ?? "",
-      layout: normalizeShareSectionLayout(section.layout),
-      cardIds: sortedItems.filter((item) => item.sectionId === section.id).map((item) => item.cardId),
+    sections: content.sections.map((section, index) => ({
+      ...section,
       href: uniquePageHref("sections", section.title, index, sectionPageNames)
     })),
     subjects: [...subjectsByName.entries()].map(([name, cardIds], index) => ({

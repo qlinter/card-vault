@@ -98,7 +98,7 @@ export function GroupCropEditor({id, version, revision, source, en, onClose, onS
     <div className="group-crop-heading">
       <strong>{source.name}</strong>
       <div className="group-photo-actions">
-        <button type="button" className="btn" disabled={!box || saving || conflict} onClick={() => box && save(box)}>{en ? "Save crop" : "保存裁切"}</button>
+        <button type="button" className="btn" disabled={!box || saving || conflict} onClick={() => box && save(box)}>{en ? "Save calibration" : "保存较准"}</button>
         {source.crop && <button type="button" className="showcase-tool" disabled={saving || conflict} onClick={() => save(null)}>{en ? "Use automatic" : "恢复自动"}</button>}
         <button type="button" className="showcase-tool" disabled={saving} onClick={onClose}>{en ? "Close" : "关闭"}</button>
       </div>

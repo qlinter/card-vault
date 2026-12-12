@@ -1,7 +1,8 @@
 import type { ShareThemeCard } from "./share-theme-domain.ts";
-import type { Card, CardImage, ShareCollection, ShareCollectionItem, ShareSection } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
+import type { sharePublicationInclude } from "./share-card-catalog.ts";
 import type { SharePresentation } from "@/lib/share-presentation";
-import type { ShareSectionLayout } from "@/lib/share-sections";
+import type { ShareSectionDraft } from "@/lib/share-sections";
 import type { ShareThemeId } from "@/lib/share-themes";
 
 export type ShareExportMode = "static" | "drop";
@@ -15,14 +16,7 @@ export type ExportImage = {
   sourceRotation?: number;
 };
 
-export type ShareCollectionWithItems = ShareCollection & {
-  sections: ShareSection[];
-  items: Array<
-    ShareCollectionItem & {
-      card: Card & { images: CardImage[] };
-    }
-  >;
-};
+export type ShareCollectionWithItems = Prisma.ShareCollectionGetPayload<{ include: typeof sharePublicationInclude }>;
 
 export type ExportCard = Omit<ShareThemeCard, "publicDescription"> & {
   displayTitle: string;
@@ -31,14 +25,7 @@ export type ExportCard = Omit<ShareThemeCard, "publicDescription"> & {
   images: ExportImage[];
 };
 
-export type ExportSection = {
-  id: string;
-  title: string;
-  description: string;
-  layout: ShareSectionLayout;
-  cardIds: string[];
-  href?: string;
-};
+export type ExportSection = ShareSectionDraft & { href?: string };
 
 export type ExportSubject = {
   name: string;

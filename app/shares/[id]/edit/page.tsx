@@ -20,10 +20,7 @@ export default async function EditSharePage({ params, searchParams }: EditShareP
       where: { id },
       include: {
         sections: { orderBy: { sortOrder: "asc" } },
-        items: {
-          include: { card: { select: shareCardCatalogSelect } },
-          orderBy: { sortOrder: "asc" }
-        }
+        items: { orderBy: { sortOrder: "asc" } }
       }
     }),
     prisma.card.findMany({

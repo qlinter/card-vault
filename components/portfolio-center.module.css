@@ -7,9 +7,9 @@
 
 .section {
   margin-bottom: 0;
-  padding: 1.1rem;
+  padding: var(--panel-space);
   border: 1px solid rgba(var(--theme-neutral-rgb, 16, 19, 26), 0.1);
-  border-radius: 14px;
+  border-radius: 12px;
   background: rgba(var(--theme-surface-rgb, 255, 255, 255), 0.92);
   box-shadow: var(--shadow-soft);
 }
@@ -50,37 +50,9 @@
 
 .trendControls { display:flex; align-items:center; flex-wrap:wrap; gap:.65rem; margin-left:auto; }
 
-.currencySwitch {
-  display: inline-flex;
-  padding: 0.2rem;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--theme-soft, #f1f3f5);
-}
-
-.currencySwitch button {
-  min-width: 58px;
-  padding: 0.36rem 0.65rem;
-  border: 0;
-  border-radius: 7px;
-  color: var(--muted-ink);
-  background: transparent;
-  font-weight: var(--weight-bold);
-  cursor: pointer;
-}
-
-.currencySwitch button.active {
-  color: var(--theme-on-strong, #fff);
-  background: var(--ink);
-  box-shadow: 0 4px 10px rgba(var(--theme-neutral-rgb, 16, 19, 26), 0.15);
-}
-
 .trendGrid {
   display: grid;
   gap: 0.9rem;
-}
-
-.trendGrid {
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -228,83 +200,8 @@
 .chartData table { width:100%; border-collapse:collapse; margin-top:.5rem; }
 .chartData td,.chartData th { padding:.4rem; text-align:right; font-variant-numeric:tabular-nums; border-bottom:1px solid var(--line); }
 
-.textButton {
-  padding: 0;
-  border: 0;
-  color: var(--theme-negative, #a04435);
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-
-.structureComparison {
-  margin-top: 1rem;
-  padding-top: 1rem;
-  border-top: 1px solid var(--line);
-}
-
-.structureComparison > header {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.75rem;
-  margin-bottom: 0.75rem;
-}
-
-.structureComparison > header span {
-  color: var(--teal);
-  font-size: var(--text-xs);
-  font-weight: var(--weight-bold);
-  letter-spacing: 0.12em;
-}
-
-.structureComparison h3,
-.structureComparison h4 { margin: 0.18rem 0 0; }
-
-.structureComparisonGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-  gap: 0.7rem;
-}
-
-.structureComparisonGrid article {
-  padding: 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--theme-soft, #fafbfc);
-}
-
-.structureComparisonGrid h4 {
-  margin-bottom: 0.45rem;
-  font-size: var(--text-base);
-}
-
-.structureComparisonGrid article > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 0.12rem 0.45rem;
-  padding: 0.4rem 0;
-  border-top: 1px solid var(--line);
-  font-size: var(--text-xs);
-}
-
-.structureComparisonGrid article > div > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.structureComparisonGrid article > div > strong { text-align: right; }
-.structureComparisonGrid article > div > small { grid-column: 1 / -1; text-align: right; }
-
 @media (max-width: 700px) {
   .trendGrid { grid-template-columns: 1fr; }
   .sectionHeader { align-items: flex-start; flex-direction: column; }
   .sectionHeader p { text-align: left; }
 }
-
-@media (max-width: 520px) {
-  .section { padding: 0.85rem; }
-}
-
-.section { padding: var(--panel-space); border-radius: 12px; }

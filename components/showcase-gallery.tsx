@@ -13,6 +13,7 @@ export function ShowcaseGallery({ cardId, cardTitle, images, guest = false, sour
   const { t } = useLanguage();
   const [activeIndex, setActiveIndex] = useState(0);
   const [viewRotation, setViewRotation] = useState(0);
+  const [lightboxOpen, setLightboxOpen] = useState(false);
   const activeImage = images[activeIndex];
   const displayedRotation = (activeImage?.rotation ?? 0) + viewRotation;
   function select(index: number) { setActiveIndex(index); setViewRotation(0); }
@@ -30,7 +31,8 @@ export function ShowcaseGallery({ cardId, cardTitle, images, guest = false, sour
       <div className="showcase-tool-group" role="group" aria-label={t("旋转当前图片")}>
         <button type="button" className="showcase-tool" onClick={() => setViewRotation(value => value - 90)} aria-label={t("向左旋转图片")}><ShowcaseIcon name="left" /></button>
         <button type="button" className="showcase-tool" onClick={() => setViewRotation(value => value + 90)} aria-label={t("向右旋转图片")}><ShowcaseIcon name="right" /></button>
-        <ShowcaseLightbox cardTitle={cardTitle} images={images} activeIndex={activeIndex} rotation={displayedRotation} onSelect={select} />
+        <button type="button" className="showcase-tool showcase-expand" aria-label={t("查看大图")} title={t("查看大图")} onClick={() => setLightboxOpen(true)}><ShowcaseIcon name="expand" /></button>
+        {lightboxOpen && <ShowcaseLightbox cardTitle={cardTitle} images={images} activeIndex={activeIndex} rotation={displayedRotation} onSelect={select} onClose={() => setLightboxOpen(false)} />}
         {!guest ? <CardImageExport cardId={cardId} showcase /> : null}
       </div>
     </div> : null}

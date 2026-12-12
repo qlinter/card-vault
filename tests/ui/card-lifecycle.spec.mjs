@@ -19,9 +19,9 @@ test("card timeline separates milestones from routine entries at desktop and pho
     expect(await timeline.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     if (width === 1440) {
       await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
-      await page.screenshot({path:"logs/v172-detail-desktop.png"});
+      await page.screenshot({path:"logs/detail-desktop.png"});
     }
-    await timeline.screenshot({ path: `logs/v172-card-timeline-${width}.png` });
+    await timeline.screenshot({ path: `logs/card-timeline-${width}.png` });
   }
   await timeline.getByRole("button", { name: "收起", exact: true }).click();
   await expect(rows).toHaveCount(2);
@@ -113,10 +113,10 @@ test("desktop overview panels share a height and give extra space to the main ph
     await expect(visibility).toBeVisible();
     await expect(right.locator(".archive-facts dd").getByRole("link",{name:"已生成"})).toHaveAttribute("href",/edit#studio-image$/);
     await main.locator("img").evaluate(img => img.decode());
-    await overview.screenshot({path:"logs/v172-equal-panels-desktop.png"});
+    await overview.screenshot({path:"logs/equal-panels-desktop.png"});
     await page.setViewportSize({width:1440,height:900});
     await checkAlignment();
-    await overview.screenshot({path:"logs/v172-card-information-desktop.png"});
+    await overview.screenshot({path:"logs/card-information-desktop.png"});
 
     withUiDatabase(db => db.prepare("INSERT INTO CardImage(id,cardId,path,sortOrder,rotation) VALUES(?,?,?,1,90)").run(id+"-back",id,"/studio-style/landscape.png"));
     await page.reload();

@@ -1,9 +1,12 @@
 "use client";
 
 import { SettingsSubsection } from "./settings-subsection";
+import { studioPreviewUrl } from "@/lib/showcase-source";
+import { ShowcaseLightbox } from "./showcase-lightbox";
 import { useLanguage } from "./language-provider";
 import { UiText } from "@/components/ui-text";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { OperationProgress } from "@/components/operation-progress";
 import { useDesktopStorageProgress } from "@/components/use-desktop-storage-progress";
 import { errorMessage } from "@/lib/feedback-messages";
@@ -29,6 +32,46 @@ function desktopApi() {
 
 function orphanTypeLabel(file: OrphanFile) {
   return orphanTypeLabels[file.type] || "媒体文件";
+}
+
+function StudioHealth({ studio }: { studio: NonNullable<DataHealth["studio"]> }) {
+  const groups = [
+    { label: "待生成", cards: studio.missing },
+    { label: "待确认", cards: studio.review },
+    { label: "损坏", cards: studio.damaged }
+  ];
+  return <details>
+    <summary>
+      <UiText text="AI 展馆图" /> · <UiText text="已生成" /> {studio.ready}
+      {groups.map(({ label, cards }) => (
+        <span key={label}> · <UiText text={label} /> {cards.length}</span>
+      ))}
+      {" · "}<UiText text="历史图片" /> {studio.historical.length}
+    </summary>
+    {groups.map(({ label, cards }) => cards.map(card => (
+      <p key={card.id}>
+        <UiText text={label} /> · <a href={"/cards/" + encodeURIComponent(card.id) + "/edit#studio-image"}>{card.title}</a>
+      </p>
+    )))}
+    <HistoricalStudioImages names={studio.historical} />
+  </details>;
+}
+
+function HistoricalStudioImages({ names }: { names: string[] }) {
+  const [selected, setSelected] = useState<number | null>(null);
+  const images = names.map(name => ({ id: name, path: studioPreviewUrl(name) }));
+  return <>
+    {images.map(({ id, path }, index) => <p className="settings-path" key={id}>
+      <UiText text="历史图片" /> · <a href={path} aria-haspopup="dialog" onClick={event => {
+        event.preventDefault();
+        setSelected(index);
+      }}>{id}</a>
+    </p>)}
+    {selected !== null && images[selected] && createPortal(
+      <ShowcaseLightbox cardTitle={names[selected]} images={images} activeIndex={selected} rotation={0}
+        onSelect={setSelected} onClose={() => setSelected(null)} />, document.body
+    )}
+  </>;
 }
 
 export function StorageSettings({ currentPath }: StorageSettingsProps) {
@@ -165,11 +208,7 @@ export function StorageSettings({ currentPath }: StorageSettingsProps) {
           <strong>{health.ok ? <UiText text={"数据状态正常"} /> : <UiText text={"数据需要处理"} />}</strong>
           <p><UiText text="数据库：{0}；卡牌 {1} 张；图片记录 {2} 条；待处理项目 {3} 个；分享集 {4} 个。" values={[health.integrity, health.counts.cards, health.counts.images, health.counts.queueItems, health.counts.shares]} /></p>
           <p><UiText text="缺失文件 {0} 个；未被数据库引用的文件 {1} 个。" values={[health.missingFiles.length, health.orphanFiles.length]} /></p>
-          {health.studio && <details>
-            <summary><UiText text="AI 展馆图" /> · <UiText text="已生成" /> {health.studio.ready} · <UiText text="待生成" /> {health.studio.missing.length} · <UiText text="损坏" /> {health.studio.damaged.length} · <UiText text="历史图片" /> {health.studio.historical.length}</summary>
-            {(["damaged", "missing"] as const).map(kind => health.studio?.[kind].map(card => <p key={card.id}><UiText text={kind === "damaged" ? "损坏" : "待生成"} /> · <a href={"/cards/" + encodeURIComponent(card.id) + "/edit#studio-image"}>{card.title}</a></p>))}
-            {health.studio.historical.map(name => <p className="settings-path" key={name}><UiText text="历史图片" /> · <a href={"/api/studio?image=" + encodeURIComponent(name)} target="_blank" rel="noreferrer">{name}</a></p>)}
-          </details>}
+          {health.studio && <StudioHealth studio={health.studio} />}
           {health.issues.map((issue) => <p key={issue}>{issue}</p>)}
           {health.orphanFiles.length > 0 ? (
             <div className="orphan-cleanup-panel">

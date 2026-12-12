@@ -218,29 +218,31 @@ function renderCollectionBrowser(data: ExportData, inlineDetails = false): strin
   </section>`;
 }
 
+function renderCardDetail(data: ExportData, card: ExportCard, inline: boolean): string {
+  const images = card.images.map((image, index) => renderImage(image, card.displayTitle,
+    inline ? {} : { prefix: "../", eager: index === 0, sizes: "(max-width: 820px) 100vw, 720px" }
+  )).join("");
+  const meta = cardMeta(card)
+    .map(([label, value]) => `<div><strong>${escapeHtml(label)}</strong><span>${escapeHtml(value)}</span></div>`)
+    .join("");
+  return `<section class="detail">
+      <div class="detail-images">${images || `<div class="placeholder large" role="img" aria-label="无可用图片"></div>`}</div>
+      <div class="detail-copy">
+        <p class="kicker">${!inline && data.presentation.featuredCardIds.includes(card.id) ? "重点卡 · " : ""}${escapeHtml(data.title)}</p>
+        <h1>${escapeHtml(card.playerName)}</h1>
+        <p class="subtitle">${escapeHtml(card.displayTitle)}</p>
+        ${paragraphHtml(card.description)}
+        <div class="meta">${meta}</div>
+      </div>
+    </section>`;
+}
+
 function renderInlineCardDetails(data: ExportData): string {
   return `<div class="preview-detail-layer" data-preview-detail-layer hidden>
-    ${data.cards.map((card) => {
-      const images = card.images
-        .map((image) => renderImage(image, card.displayTitle))
-        .join("");
-      const meta = cardMeta(card)
-        .map(([label, value]) => `<div><strong>${escapeHtml(label)}</strong><span>${escapeHtml(value)}</span></div>`)
-        .join("");
-      return `<article class="preview-detail" data-preview-detail="${escapeHtml(card.id)}" hidden>
-        <button type="button" class="preview-detail-back" data-preview-back>← 返回展馆</button>
-        <section class="detail">
-          <div class="detail-images">${images || `<div class="placeholder large" role="img" aria-label="无可用图片"></div>`}</div>
-          <div class="detail-copy">
-            <p class="kicker">${escapeHtml(data.title)}</p>
-            <h1>${escapeHtml(card.playerName)}</h1>
-            <p class="subtitle">${escapeHtml(card.displayTitle)}</p>
-            ${paragraphHtml(card.description)}
-            <div class="meta">${meta}</div>
-          </div>
-        </section>
-      </article>`;
-    }).join("")}
+    ${data.cards.map(card => `<article class="preview-detail" data-preview-detail="${escapeHtml(card.id)}" hidden>
+      <button type="button" class="preview-detail-back" data-preview-back>← 返回展馆</button>
+      ${renderCardDetail(data, card, true)}
+    </article>`).join("")}
   </div>`;
 }
 
@@ -280,26 +282,10 @@ export function renderPreviewDocument(data: ExportData): string {
 }
 
 export function renderCardPage(data: ExportData, card: ExportCard): string {
-  const images = card.images
-    .map((image, index) => renderImage(image, card.displayTitle, { prefix: "../", eager: index === 0, sizes: "(max-width: 820px) 100vw, 720px" }))
-    .join("");
-  const meta = cardMeta(card)
-    .map(([label, value]) => `<div><strong>${escapeHtml(label)}</strong><span>${escapeHtml(value)}</span></div>`)
-    .join("");
-
   const subject = data.subjects?.find((entry) => entry.name === card.playerName);
   const body = `<main class="shell detail-shell">
     <nav class="back"><a href="../index.html">返回展馆</a>${subject ? `<a href="../${escapeHtml(subject.href)}">查看${escapeHtml(subject.name)}专题</a>` : ""}</nav>
-    <section class="detail">
-      <div class="detail-images">${images || `<div class="placeholder large" role="img" aria-label="无可用图片"></div>`}</div>
-      <div class="detail-copy">
-        <p class="kicker">${data.presentation.featuredCardIds.includes(card.id) ? "重点卡 · " : ""}${escapeHtml(data.title)}</p>
-        <h1>${escapeHtml(card.playerName)}</h1>
-        <p class="subtitle">${escapeHtml(card.displayTitle)}</p>
-        ${paragraphHtml(card.description)}
-        <div class="meta">${meta}</div>
-      </div>
-    </section>
+    ${renderCardDetail(data, card, false)}
   </main>`;
 
   return renderLayout(`${card.playerName} - ${data.title}`, body, data, "card", false, card.images[0]?.src);

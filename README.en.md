@@ -6,7 +6,7 @@ Card Vault is a local-first Windows sports-card collection application built wit
 
 ## Current version
 
-The source version is `1.7.2`. For the verification and release status of manual studio photo uploads and other updates within this version, see the [release notes](./docs/release-v1.7.2.md).
+The source version is `1.7.3`. See the [release notes](./docs/release-v1.7.3.md) for historical image previews, group photo calibration and maintenance changes.
 
 Download the unsigned Windows x64 installer `card-vault-1.7.2-setup.exe`, portable archive `card-vault-1.7.2-portable.zip` and SHA-256 checksums from the [v1.7.2 release](https://github.com/qlinter/card-vault/releases/tag/v1.7.2).
 
@@ -22,7 +22,7 @@ There is no separate mobile app. Narrow-viewport checks mainly cover shared webp
 
 ## Run locally
 
-Use Node.js 24 and the project lockfile:
+Use Node.js 24.x (24.15.0 or later) and the project lockfile:
 
 ```powershell
 npm ci

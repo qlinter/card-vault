@@ -108,15 +108,14 @@ test('setup, privacy gate, refresh, sign-out, account changes and one-use recove
   expect((await page.request.get(origin + '/api/cards')).status()).toBe(401);
   // A captured server action submitted to the public login page must still
   // authenticate at the action itself, independently of the proxy route gate.
-  const marker = protectedHtml.indexOf('name="playerName"');
-  const formHtml = protectedHtml.slice(protectedHtml.lastIndexOf('<form', marker), protectedHtml.indexOf('</form>', marker));
-  const actionFields = [...formHtml.matchAll(/<input type="hidden" name="(\$ACTION_[^"]+)"(?: value="([^"]*)")?\/>/g)].map(match => [match[1], flows.decodeHtmlAttribute(match[2])]);
-  expect(actionFields.length).toBeGreaterThan(0);
+  const actionFields = new FormData();
+  flows.appendActionFields(actionFields, protectedHtml);
+  expect([...actionFields.keys()].some(name => name.startsWith('$ACTION_'))).toBe(true);
   await page.evaluate(async fields => {
     const form = new FormData(); for (const [name, value] of fields) form.append(name, value);
     form.append('playerName', 'Anonymous Action Must Not Save');
     await fetch('/login', { method: 'POST', body: form });
-  }, actionFields);
+  }, [...actionFields]);
   const guardedDb = new DatabaseSync(path.join(root, 'data', 'dev.db'));
   try { expect(guardedDb.prepare('SELECT COUNT(*) AS n FROM Card').get().n).toBe(1); } finally { guardedDb.close(); }
   await page.goBack();

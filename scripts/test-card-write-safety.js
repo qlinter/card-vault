@@ -122,7 +122,7 @@ async function verifyCardWriteSafety({ baseUrl, dbPath, dataDir }) {
     assert.equal(response.status, 200); return (await response.json()).candidates;
   };
   const duplicateValues = { playerName: "Certificate Player", certNumber: "EXACT-001", year: "2024", brand: "Brand", productLine: "Line", cardNumber: "42", parallel: "Gold" };
-  for (const values of [duplicateValues, { certNumber: "EXACT-001" }, { ...duplicateValues, playerName: "Different subject" }]) {
+  for (const values of [duplicateValues, { certNumber: "EXACT-001" }, { certNumber: "  ｅxact- ００１ " }, { ...duplicateValues, playerName: "Different subject" }]) {
     const candidates = await duplicateQuery(values);
     assert.equal(candidates[0]?.id, "certificate-old");
     assert.equal(candidates[0].level, "high");

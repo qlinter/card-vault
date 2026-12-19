@@ -69,14 +69,14 @@ export function AccountBoundary({ children, guest = false }: { children: React.R
   return <AccountRecoveryContext.Provider value={showRecovery}>
     <div className="account-private-content">{recoveryCode ? <div className="account-gateway">
       <section className="account-card panel" aria-labelledby="recovery-heading">
-        <div className="account-brand"><VaultMark />Card Vault</div>
+        <div className="account-brand"><VaultMark size={24} />Card Vault</div>
         <h1 id="recovery-heading">{english ? "Recovery code" : "恢复码"}</h1>
         <RecoveryConfirmation code={recoveryCode} onError={problem => setError(accountErrorMessage(problem, english))} />
         {error ? <p className="account-error" role="alert">{error}</p> : null}
       </section>
     </div> : children}</div>
     <div className="account-lock-cover" role="status">
-      <strong>Card Vault</strong>
+      <strong className="account-brand"><VaultMark size={24} />Card Vault</strong>
       <p>{error || (english ? "Please sign in again" : "请重新登录")}</p>
       <button type="button" className="btn btn-secondary btn-quiet" onClick={async () => {
         try {

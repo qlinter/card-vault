@@ -1,3 +1,4 @@
+import { valuationAgeDays } from "./financial-business-day.ts";
 import { isOwnedCollectionStatus } from "./card-stats.ts";
 import { normalizeCurrency, selectLatestValuation } from "./financial-history.ts";
 import { portfolioMoneyAmount as moneyAmount, roundPortfolioValue as money } from "./portfolio-number.ts";
@@ -27,10 +28,11 @@ export type PortfolioCardFacts = ReadonlyMap<PortfolioCardRecord, {
 }>;
 
 /** Request-local facts shared by summaries, allocations and rankings. */
-export function createPortfolioCardFacts(cards: PortfolioCardRecord[]): PortfolioCardFacts {
+export function createPortfolioCardFacts(cards: PortfolioCardRecord[], asOf?: Date): PortfolioCardFacts {
   return new Map(cards.map(card => {
-    const positions = calculatePositions(card);
-    const valuation = selectLatestValuation(card.valuations);
+    const valuations = asOf ? card.valuations.filter(row => row.valuedAt <= asOf) : card.valuations;
+    const positions = calculatePositions({ ...card, valuations });
+    const valuation = selectLatestValuation(valuations);
     const quantity = isOwnedCollectionStatus(card.collectionStatus)
       ? resolvePositionQuantity(positions[0], card.holdingQuantity ?? 1) : 0;
     return [card, { positions, valuation, quantity, value: valuation ? money(moneyAmount(valuation) * quantity) : 0 }];
@@ -207,7 +209,7 @@ export function topPositions(
       currency: valuation ? normalizeCurrency(valuation.currency) : "CNY",
       latestValue: value,
       valuedAt: valuation?.valuedAt.toISOString() ?? "",
-      valuationAgeDays: valuation ? Math.max(0, Math.floor((asOf.getTime() - valuation.valuedAt.getTime()) / 86_400_000)) : 99999,
+      valuationAgeDays: valuation ? valuationAgeDays(valuation.valuedAt, asOf) : 99999,
       fieldCompleteness
     };
   }).sort((left, right) => right.latestValue - left.latestValue).slice(0, 10);

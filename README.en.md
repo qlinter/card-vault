@@ -6,7 +6,7 @@ Card Vault is a local-first Windows sports-card collection application built wit
 
 ## Current version
 
-The [v1.8.0 notes](./docs/release-v1.8.0.md) cover four photography styles, image review, updated layouts and data management.
+Source version `1.8.1` fixes large imports and exports, amount parsing and duplicate detection. It adds backup verification and aligns valuation reminders and app icons. See the [v1.8.1 notes](./docs/README.md#current-release).
 
 Find the Windows x64 installer `card-vault-1.8.0-setup.exe`, portable archive `card-vault-1.8.0-portable.zip` and SHA-256 checksums on the [`1.8.0` release page](https://github.com/qlinter/card-vault/releases/tag/v1.8.0). Make a [full backup](./docs/data-guide.md#backup) before upgrading.
 

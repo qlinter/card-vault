@@ -2,6 +2,13 @@ const { spawn } = require("node:child_process");
 
 function createStorageWorkerBridge({ app, runtime, storage, logger }) {
 
+  let inspection = null;
+  function cancelInspection(sender) {
+    if (inspection?.sender !== sender || !inspection.child.connected) return false;
+    inspection.child.send({ type: "cancelInspection" });
+    return true;
+  }
+
   async function sendStorageProgress(sender, operation, progress) {
     if (!sender || sender.isDestroyed()) return;
     try { await runtime.requireAccount({ sender, senderFrame: sender.mainFrame }); } catch { return; }
@@ -21,6 +28,10 @@ function createStorageWorkerBridge({ app, runtime, storage, logger }) {
         windowsHide: true,
         env: { ...process.env, ...storage.getEnv(), ELECTRON_RUN_AS_NODE: "1" },
         stdio: ["ignore", "pipe", "pipe", "ipc"]
+      });
+      if (workerOperation === "fullHealth" || workerOperation === "verifyBackup") inspection = { child, sender };
+      child.once("close", () => {
+        if (inspection?.child === child) inspection = null;
       });
       let settled = false;
       child.stdout.on("data", (chunk) => logger.appendLog("storage-worker.log", chunk.toString().trimEnd()));
@@ -68,7 +79,7 @@ function createStorageWorkerBridge({ app, runtime, storage, logger }) {
     });
   }
 
-  return { sendStorageProgress, runStorageWorker, withStorageOperation };
+  return { sendStorageProgress, runStorageWorker, withStorageOperation, cancelInspection };
 }
 
 module.exports = { createStorageWorkerBridge };

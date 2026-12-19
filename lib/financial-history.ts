@@ -63,17 +63,18 @@ export function parseMoneyToMinor(value: string | number, currencyValue = defaul
   const currency = normalizeCurrency(currencyValue);
   const digits = currencyMinorUnitDigits(currency);
   const raw = typeof value === "number" ? String(value) : value.trim();
-  const normalized = raw.replace(/[¥￥,\s]/g, "");
-  const pattern = digits === 0
-    ? /^(?:0|[1-9]\d*)$/
-    : new RegExp(`^(?:0|[1-9]\\d*)(?:\\.\\d{1,${digits}})?$`);
-  if (!pattern.test(normalized)) {
-    throw new Error(`金额必须是非负数，${currency} 最多保留 ${digits} 位小数。`);
+  // Only a prefix may be currency notation. Validate grouping before removing it.
+  const numeric = raw.replace(/^[¥￥]\s*/, "");
+  if (!/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(numeric)) {
+    throw new Error(`金额必须是非负数，${currency} 最多保留 ${digits} 位小数。请用小数点，逗号仅用于千位分组。`);
   }
-  const [whole, fraction = ""] = normalized.split(".");
+  const [whole, fraction = ""] = numeric.replaceAll(",", "").split(".");
   const scale = BigInt(`1${"0".repeat(digits)}`);
   const minorFraction = digits === 0 ? BigInt(0) : BigInt(fraction.padEnd(digits, "0"));
-  return BigInt(whole) * scale + minorFraction;
+  if (whole.length > 17) throw new Error("金额超出可保存的范围。");
+  const amount = BigInt(whole) * scale + minorFraction;
+  if (amount > 9223372036854775807n) throw new Error("金额超出可保存的范围。");
+  return amount;
 }
 
 export function moneyValue(input: MoneyInput): MoneyValue {

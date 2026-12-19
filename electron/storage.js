@@ -14,7 +14,7 @@ function createStorageManager({ appDataRoot, projectRoot }) {
   const config = createStorageConfig({ appDataRoot, projectRoot });
   const ensureDataLayout = config.ensureDataLayout;
   const inspect = (dataDir = config.getDataDir(), onProgress) => inspectDataFolder(dataDir, onProgress);
-  const { chooseBackupDir, backupDataFolder, getBackupSettings } = createBackupService({ config, ensureDataLayout });
+  const { chooseBackupDir, backupDataFolder, getBackupSettings, verifyBackup } = createBackupService({ config, ensureDataLayout });
   const { migrateTo } = createMigrationService({ config, inspectDataFolder: inspect, ensureDataLayout });
   const { restoreDataFolder } = createRestoreService({ config, backupDataFolder, ensureDataLayout });
 
@@ -30,6 +30,7 @@ function createStorageManager({ appDataRoot, projectRoot }) {
     ensureDataLayout,
     chooseBackupDir,
     backupDataFolder,
+    verifyBackup,
     resolveRestoreSourcePath,
     inspectDataFolder: inspect,
     resolveOrphanFilePath: (orphanFile, onProgress) => resolveCurrentOrphanFilePath(config.getDataDir(), orphanFile, onProgress),

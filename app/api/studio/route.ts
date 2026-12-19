@@ -57,7 +57,12 @@ export async function POST(request: Request) {
     }
     if (["missing","selected","pause","resume","clear"].includes(body?.action)) {
       if (body.action==="missing" && body.ids!==undefined) return new Response(null,{status:400});
-      if (!await manageStudioJobs(body.action,body.revision,body.ids)) return NextResponse.json({error:"changed"},{status:409});
+      if (body.requireConfidentFront !== undefined && (typeof body.requireConfidentFront !== "boolean" || body.action !== "selected")) {
+        return new Response(null, { status: 400 });
+      }
+      if (body.limit !== undefined && (body.action !== "selected" || !Number.isSafeInteger(body.limit) || body.limit < 1 ||
+          !Array.isArray(body.ids) || body.ids.length > body.limit)) return new Response(null, { status: 400 });
+      if (!await manageStudioJobs(body.action, body.revision, body.ids, body.requireConfidentFront)) return NextResponse.json({error:"changed"},{status:409});
       if (body.action==="missing" || body.action==="selected" || body.action==="resume") after(runStudioQueue);
       return NextResponse.json({ok:true});
     }

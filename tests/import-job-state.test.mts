@@ -20,6 +20,10 @@ test("import matching keeps ID and certificate priority and exact null/text sema
   const card = { id: "id", certNumber: "A'B", playerName: "Name", cardTitle: "Title", sport: "Basketball", year: null, parallel: null, serialNumber: null };
   assert.deepEqual(importMatch({ id: "id", certNumber: "other" }), { kind: "id", id: "id" });
   assert.equal(cardMatchesImport(card, importMatch({ certNumber: "A'B" })), true);
+  assert.deepEqual(importMatch({ id: "   ", certNumber: " ００１ A Ｂ " }), {kind: "certificate", certNumber: "001ab"});
+  assert.equal(cardMatchesImport({ ...card, certNumber: "Ab 001" }, importMatch({ certNumber: " Ａｂ001 " })), true);
+  assert.equal(cardMatchesImport({ ...card, certNumber: "Ab 001" }, importMatch({ certNumber: "Ab1" })), false);
+  assert.equal(cardMatchesImport(card, importMatch({ playerName: " Name ", cardTitle: " Title ", sport: " Basketball ", year: " " })), true);
   const archive = importMatch({ playerName: "Name", cardTitle: "Title", sport: "Basketball", year: "" });
   assert.equal(cardMatchesImport(card, archive), true);
   assert.equal(cardMatchesImport({ ...card, year: "" }, archive), false);

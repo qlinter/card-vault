@@ -1,6 +1,7 @@
 import { currentFinancialCutoff } from "./financial-business-day.ts";
 import { isOwnedCollectionStatus } from "./card-stats";
 import "server-only";
+import { cardPageSize } from "./card-batches";
 import { prisma } from "./prisma";
 import { financialCardSelect } from "./card-query-shapes";
 import { loadFinancialSettings } from "./financial-settings";
@@ -35,7 +36,7 @@ async function rebuild() {
     const config = await loadFinancialSettings();
     let changed = false;
     for (;;) {
-      const pending = await prisma.cardReportDirty.findMany({ take: 250, orderBy: { cardId: "asc" }, include: { card: { select: financialCardSelect } } });
+      const pending = await prisma.cardReportDirty.findMany({ take: cardPageSize, orderBy: { cardId: "asc" }, include: { card: { select: financialCardSelect } } });
       if (!pending.length) break;
       const reports = pending.map(({ card }) => {
         const history = reportingHistory({ ...card, holdingQuantity: !isOwnedCollectionStatus(card.collectionStatus) ? 0 : card.holdingQuantity }, config, now);

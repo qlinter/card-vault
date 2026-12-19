@@ -17,10 +17,4 @@ export function WorkspaceIcon({ name }: { name: keyof typeof symbols }) {
   </svg>;
 }
 
-export function VaultMark() {
-  return <svg className="vault-mark" aria-hidden="true" viewBox="0 0 32 32" width="30" height="30">
-    <rect x="3.5" y="5" width="17" height="23" rx="3" transform="rotate(-14 12 16)" fill="var(--teal)" />
-    <rect x="10" y="3" width="19" height="26" rx="3.5" fill="var(--ink)" stroke="var(--surface)" strokeWidth="1.6" />
-    <path d="m19.5 9 5 7-5 7-5-7Z" fill="var(--surface)" />
-  </svg>;
-}
+export { VaultMark } from "@/lib/vault-mark";

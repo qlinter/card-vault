@@ -1,54 +1,36 @@
 const fs = require("node:fs");
 const path = require("node:path");
-const pngToIcoModule = require("png-to-ico");
+const { renderToStaticMarkup } = require("react-dom/server");
+const { imagesToIco } = require("png-to-ico");
 const sharp = require("sharp");
+const { VaultMark } = require("../lib/vault-mark.ts");
 
-const pngToIco = pngToIcoModule.default || pngToIcoModule;
+const root = path.resolve(__dirname, "..");
+const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256];
 
-const rootDir = path.resolve(__dirname, "..");
-const buildDir = path.join(rootDir, "build");
-const targetPath = path.join(buildDir, "icon.ico");
-
-function findSourceIcon() {
-  const directPath = path.join(buildDir, "icon.png");
-  if (fs.existsSync(directPath)) {
-    return directPath;
-  }
-
-  const pngFiles = fs
-    .readdirSync(buildDir, { withFileTypes: true })
-    .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".png"))
-    .map((entry) => path.join(buildDir, entry.name));
-
-  if (pngFiles.length === 0) {
-    throw new Error(`No PNG icon source found in ${buildDir}`);
-  }
-
-  return pngFiles[0];
+async function renderIcons() {
+  const svg = size => Buffer.from(renderToStaticMarkup(VaultMark({ size })));
+  const png = await sharp(svg(2048)).resize(1024).png().toBuffer();
+  // Render each optical size independently at 8x before downsampling.
+  const frames = await Promise.all(sizes.map(async size => ({
+    width: size, height: size,
+    data: await sharp(svg(size), { density: 576 }).resize(size).ensureAlpha().raw().toBuffer()
+  })));
+  return { "icon.png": png, "icon.ico": imagesToIco(frames) };
 }
 
-async function main() {
-  const sourcePath = findSourceIcon();
-  const normalizedPath = path.join(buildDir, `.icon-${process.pid}.normalized.png`);
-
-  try {
-    await sharp(sourcePath)
-      .resize(1024, 1024, {
-        fit: "cover",
-        position: "centre"
-      })
-      .png()
-      .toFile(normalizedPath);
-
-    const buffer = await pngToIco(normalizedPath);
-    fs.writeFileSync(targetPath, buffer);
-    process.stdout.write(`Icon created: ${targetPath}\n`);
-  } finally {
-    fs.rmSync(normalizedPath, { force: true });
+if (require.main === module) renderIcons().then(files => {
+  const check = process.argv.includes("--check");
+  for (const [name, bytes] of Object.entries(files)) {
+    const target = path.join(root, "build", name);
+    if (check) {
+      if (!fs.readFileSync(target).equals(bytes)) throw new Error(name + " is stale. Run npm run make:icon.");
+    } else fs.writeFileSync(target, bytes);
   }
-}
-
-main().catch((error) => {
-  process.stderr.write(`${error.message}\n`);
-  process.exit(1);
+  console.log("Card Vault icon " + (check ? "verified" : "generated") + " · " + sizes.join(", ") + " px");
+}).catch(error => {
+  console.error(error.message);
+  process.exitCode = 1;
 });
+
+module.exports = { renderIcons, sizes };

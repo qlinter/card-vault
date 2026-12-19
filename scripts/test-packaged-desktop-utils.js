@@ -32,7 +32,8 @@ async function checkHistoricalImages(window, userData) {
   }) + ".preview";
   const created = [];
   try {
-    for (const name of [...names, preview]) {
+    const oldPreview = "history-3.png.preview";
+    for (const name of [...names, preview, oldPreview]) {
       const file = path.join(folder, name);
       fs.copyFileSync(path.join(data, "uploads", "native-fixture.png"), file, fs.constants.COPYFILE_EXCL);
       created.push(file);
@@ -40,7 +41,12 @@ async function checkHistoricalImages(window, userData) {
     const url = new URL("/settings/data", window.url()).href;
     await window.goto(url, { waitUntil: "networkidle" });
     await window.getByRole("button", { name: "检查数据健康" }).click();
+    await window.getByRole("button", { name: "完整检查图片" }).click();
+    await window.getByText(/已检查图片解码/).waitFor();
     await window.locator(".health-result summary").filter({ hasText: "AI 展馆图" }).click();
+    await window.getByRole("link", { name: oldPreview, exact: true }).click();
+    await window.getByRole("dialog").getByRole("img", { name: oldPreview }).evaluate(img => img.decode());
+    await window.keyboard.press("Escape");
     const link = window.getByRole("link", { name: names[1], exact: true });
     await link.click();
     const dialog = window.getByRole("dialog");

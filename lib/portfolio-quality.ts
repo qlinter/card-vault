@@ -1,7 +1,7 @@
 import { selectLatestValuation } from "./financial-history.ts";
 import type { PortfolioAttentionItem, PortfolioValuationRecord } from "./portfolio-analysis-types.ts";
 
-export const stalePortfolioValuationDays = 180;
+import { isStaleValuation, stalePortfolioValuationDays } from "./financial-business-day.ts";
 
 export const portfolioQualityMetrics = [
   { type: "missing_valuation", label: "未估值", issue: "缺少估值", definition: "卡牌没有任何估值记录。", priority: "high" },
@@ -51,11 +51,11 @@ export function assessPortfolioCardQuality(
   asOf = new Date()
 ): PortfolioQualityAssessment {
   const issueTypes: PortfolioQualityIssueType[] = [];
-  const latestValuation = selectLatestValuation(card.valuations);
+  const latestValuation = selectLatestValuation(card.valuations.filter(row => row.valuedAt <= asOf));
 
   if (!latestValuation) {
     issueTypes.push("missing_valuation");
-  } else if (asOf.getTime() - latestValuation.valuedAt.getTime() > stalePortfolioValuationDays * 86_400_000) {
+  } else if (isStaleValuation(latestValuation.valuedAt, asOf)) {
     issueTypes.push("stale_valuation");
   }
   if (card.transactionCount === 0) issueTypes.push("missing_transaction");

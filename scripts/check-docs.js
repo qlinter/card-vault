@@ -68,22 +68,23 @@ for (const [file, document] of documents) {
   }
 }
 
-const currentRelease = path.join(docsDir, `release-v${currentVersion}.md`);
+const docsIndex = path.join(docsDir, "README.md");
 const historyIndex = path.join(docsDir, "history", "README.md");
 const releaseArchive = path.join(docsDir, "history", "releases.md");
-for (const file of [currentRelease, historyIndex, releaseArchive, path.join(docsDir, "history", "development.md")]) {
+for (const file of [docsIndex, historyIndex, releaseArchive, path.join(docsDir, "history", "development.md")]) {
   assert.ok(documents.has(file), `Missing documentation: ${path.relative(rootDir, file)}`);
 }
 
 // Each directory owns its index; nested indexes must themselves be discoverable.
 for (const file of markdownFiles.filter(file => file.startsWith(docsDir + path.sep))) {
-  if (file === path.join(docsDir, "README.md")) continue;
+  if (file === docsIndex) continue;
   const index = path.join(path.basename(file) === "README.md" ? path.dirname(path.dirname(file)) : path.dirname(file), "README.md");
   assert.ok(documents.get(index)?.targets.has(file), `${path.relative(rootDir, index)} does not index ${path.relative(rootDir, file)}`);
 }
 for (const name of ["README.md", "README.en.md"]) {
   const document = documents.get(path.join(rootDir, name));
-  for (const target of [currentRelease, historyIndex, path.join(docsDir, "README.md")]) {
+  assert.ok(document.source.includes("(./docs/README.md#current-release)"), `${name} must link to the current release section`);
+  for (const target of [docsIndex, historyIndex]) {
     assert.ok(document.targets.has(target), `${name} must link to ${path.relative(rootDir, target)}`);
   }
   assert.doesNotMatch(document.source, /^\| `\d+\.\d+\.\d+` \|/m, `${name} must link to the shared history instead of duplicating it`);
@@ -114,7 +115,7 @@ for (const version of history.filter(version => compareVersions(version, "1.0.14
 }
 for (const file of markdownFiles.filter(file => path.dirname(file) === docsDir)) {
   const version = /^release-v(\d+\.\d+\.\d+)\.md$/.exec(path.basename(file))?.[1];
-  if (version) assert.equal(version, currentVersion, `Move completed release ${version} into the history archive`);
+  assert.ok(!version, "Keep the current release in docs/README.md and past releases in the archive");
 }
 
 process.stdout.write(`Documentation check passed: ${markdownFiles.length} Markdown files, ${localLinks} local links, anchors and indexes; ${history.length} bilingual historical versions.\n`);

@@ -32,12 +32,12 @@ async function main() {
     await expect(page.locator(".topbar")).toHaveCount(0);
     const deniedIpc = () => page.evaluate(async () => {
       const results = [];
-      for (const name of ["getAiSettings", "getBackupSettings", "checkDataHealth"]) {
+      for (const name of ["getAiSettings", "getBackupSettings", "checkDataHealth", "checkAllMedia", "verifyBackup", "cancelInspection"]) {
         try { await window.cardVaultDesktop[name](); results.push("allowed"); } catch { results.push("denied"); }
       }
       return results;
     });
-    assert.deepEqual(await deniedIpc(), ["denied", "denied", "denied"]);
+    assert.deepEqual(await deniedIpc(), Array(6).fill("denied"));
     await signInTestPage(page);
     const origin = new URL(page.url()).origin;
     await page.goto(origin);
@@ -50,7 +50,7 @@ async function main() {
     await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(false);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.locator(".topbar")).toHaveCount(0);
-    assert.deepEqual(await deniedIpc(), ["denied", "denied", "denied"]);
+    assert.deepEqual(await deniedIpc(), Array(6).fill("denied"));
     await app.evaluate(({ powerMonitor }) => powerMonitor.emit("unlock-screen"));
     await expect(page).toHaveURL(/\/login$/);
     await signInTestPage(page); await page.goto(origin);
@@ -69,6 +69,10 @@ async function main() {
     await page.goto(origin);
     const backup = await page.evaluate(() => window.cardVaultDesktop.backupDataFolder());
     assert.ok(backup.backupPath && fs.existsSync(backup.backupPath));
+    const verification = await page.evaluate(() => window.cardVaultDesktop.verifyBackup());
+    assert.equal(verification.verified, true, verification.problem);
+    const last = await page.evaluate(async () => (await window.cardVaultDesktop.getBackupSettings()).lastBackup);
+    assert.equal(last.checkedAt, verification.checkedAt);
     const backupFiles = fs.readdirSync(backup.backupPath, { recursive: true });
     assert.equal(backupFiles.some(file => /account\.json/.test(file)), false, "Collection backups must not carry accounts.");
     await expect(page.locator(".topbar")).toBeVisible();

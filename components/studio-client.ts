@@ -59,7 +59,7 @@ export function useStudioPolling<T>(
 export const fetchInventory = (signal: AbortSignal) => read<Inventory>("", signal);
 
 type StudioCommand =
-  | { action: "selected"; revision: string; ids: string[] }
+  | { action: "selected"; revision: string; ids: string[]; limit?: number; requireConfidentFront?: boolean }
   | { action: "pause" | "resume" | "clear" | "missing" | "cancel"; token?: string; revision?: string }
   | { id: string; action?: "redo" | ReviewAction } & Pick<StudioStatus, "version" | "candidate" | "assetVersion">;
 

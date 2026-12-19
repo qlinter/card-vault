@@ -1,5 +1,6 @@
 import { cardImageOrder } from "./card-image-order.ts";
 import "server-only";
+import { cardPages } from "./card-batches";
 import { Prisma } from "@prisma/client";
 import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { prisma } from "./prisma";
@@ -21,13 +22,10 @@ export function recapWhere(spec: RecapSpec, includePrivate = true): Prisma.CardW
 // Prisma decodes both to Date; comparing dates after decoding avoids SQLite's
 // storage-class ordering excluding one of those formats from a date predicate.
 export async function* recapBatches(spec: RecapSpec, includePrivate = true) {
-  let cursor: string | undefined;
-  for (;;) {
-    const batch = await prisma.card.findMany({ where: { AND: [recapWhere(spec, includePrivate), ...(cursor ? [{ id: { gt: cursor } }] : [])] }, orderBy: { id: "asc" }, take: 250,
-      select: { ...recapCardSelect, ...recapActivitySelect(spec), images: false } });
+  const select = { ...recapCardSelect, ...recapActivitySelect(spec), images: false } as const;
+  for await (const batch of cardPages(page => prisma.card.findMany({ ...page, select }), recapWhere(spec, includePrivate))) {
     yield batch;
-    if (batch.length < 250) break;
-    cursor = batch.at(-1)!.id; await yieldToRequests();
+    await yieldToRequests();
   }
 }
 

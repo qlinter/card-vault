@@ -1,5 +1,5 @@
 import type { PortfolioCardRecord } from "./portfolio-analysis-types.ts";
-import { stalePortfolioValuationDays } from "./portfolio-quality.ts";
+import { stalePortfolioValuationDays, storedBusinessDay } from "./financial-business-day.ts";
 const day = 86400000;
 
 export function createPortfolioCacheBoundary(asOf: Date) {
@@ -14,7 +14,7 @@ export function createPortfolioCacheBoundary(asOf: Date) {
       for (const row of card.valuations) {
         const time = row.valuedAt.getTime(); times.push(time);
         for (const days of [30, 90, 180]) consider(time + days * day);
-        consider(time + stalePortfolioValuationDays * day + 1);
+        consider(storedBusinessDay(row.valuedAt) + (stalePortfolioValuationDays + 1) * day);
       }
       for (const time of times) {
         consider(time);

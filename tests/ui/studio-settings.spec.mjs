@@ -167,7 +167,7 @@ test("task filters include manual and flagged previews and cancel only the chose
   });
   const jobs=["running","waiting","waiting","failed","done"].map((state,i)=>({
     id:"job-"+i, token:"token-"+i, title:"Card "+i, state, style:"classic",imageModel:"fixture",
-    reason:state==="failed"?"mismatch label":undefined
+    ownsPreview:state==="failed", reason:state==="failed"?"mismatch label":undefined
   }));
   await page.route("**/api/studio",async route=>{
     if(route.request().method()==="POST"){

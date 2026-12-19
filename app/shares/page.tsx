@@ -13,7 +13,7 @@ type SharesPageProps = {
 export default async function SharesPage({ searchParams }: SharesPageProps) {
   const params = await searchParams;
   const shares = await prisma.shareCollection.findMany({
-    include: { items: true },
+    include: { _count: { select: { items: true } } },
     orderBy: { updatedAt: "desc" }
   });
   const success = resolveSuccessMessage(toScalar(params.success), shareListSuccessMessages);
@@ -37,7 +37,7 @@ export default async function SharesPage({ searchParams }: SharesPageProps) {
               <h2>{share.title}</h2>
               {share.subtitle || share.description ? <p className="muted">{share.subtitle || share.description}</p> : null}
               <p className="muted">
-                {share.items.length}<UiText text=" 张卡牌" />
+                {share._count.items}<UiText text=" 张卡牌" />
               </p>
             </div>
             <div className="share-list-actions">

@@ -15,16 +15,17 @@ type ExportSharePageProps = {
 export default async function ExportSharePage({ params, searchParams }: ExportSharePageProps) {
   const { id } = await params;
   const query = await searchParams;
-  const share = await prisma.shareCollection.findUnique({
-    where: { id },
-    include: { items: { include: { card: true } } }
-  });
+  const [share, privateCount] = await prisma.$transaction([
+    prisma.shareCollection.findUnique({
+      where: { id }, select: { id: true, title: true, _count: { select: { items: true } } }
+    }),
+    prisma.shareCollectionItem.count({ where: { shareCollectionId: id, card: { visibility: "private" } } })
+  ]);
 
   if (!share) {
     notFound();
   }
 
-  const privateCount = share.items.filter((item) => item.card.visibility === "private").length;
   const success = toScalar(query.success);
   const error = toScalar(query.error);
   const folderPath = toScalar(query.path);
@@ -44,7 +45,7 @@ export default async function ExportSharePage({ params, searchParams }: ExportSh
       <div className="title-row">
         <div>
           <h1 className="h1"><UiText text={"导出分享集"} /></h1>
-          <p className="muted">{share.title} / {share.items.length}<UiText text={" 张卡牌"} /></p>
+          <p className="muted">{share.title} / {share._count.items}<UiText text={" 张卡牌"} /></p>
         </div>
         <div className="title-actions">
           <ShowcaseSourceSwitch studio={await prefersStudioImages()} guest={false} />

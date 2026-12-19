@@ -1,9 +1,8 @@
 import { UiText } from "@/components/ui-text";
 import { createShareCollectionAction } from "@/app/actions/shares";
 import { ShareCollectionForm } from "@/components/share-collection-form";
-import { prisma } from "@/lib/prisma";
 import { toScalar } from "@/lib/query-params";
-import { shareCardCatalogSelect } from "@/lib/share-card-catalog";
+import { loadShareCatalog } from "@/lib/share-catalog-service";
 
 type NewSharePageProps = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -11,10 +10,7 @@ type NewSharePageProps = {
 
 export default async function NewSharePage({ searchParams }: NewSharePageProps) {
   const params = await searchParams;
-  const cards = await prisma.card.findMany({
-    select: shareCardCatalogSelect,
-    orderBy: [{ playerName: "asc" }, { createdAt: "desc" }]
-  });
+  const cards = await loadShareCatalog();
 
   return (
     <div className="page shares-page share-create-page">

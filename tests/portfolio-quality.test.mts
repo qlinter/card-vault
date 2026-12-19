@@ -78,6 +78,8 @@ test("组合质量清单以 180 天为估值过期边界", () => {
   }];
 
   assert.deepEqual(buildPortfolioQualityCards([record({ valuations: valuation(180) })], asOf), []);
+  assert.deepEqual(buildPortfolioQualityCards([record({ valuations: valuation(180) })], new Date(asOf.getTime()+86399999)), []);
+  assert.deepEqual(buildPortfolioQualityCards([record({ valuations: [...valuation(220), ...valuation(-1)] })], asOf)[0].issues, ["估值超过 180 天"]);
   assert.deepEqual(
     buildPortfolioQualityCards([record({ valuations: valuation(181) })], asOf)[0].issues,
     ["估值超过 180 天"]

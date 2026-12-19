@@ -16,6 +16,8 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
   const [batch, setBatch] = useState<Batch>();
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState(new Set<string>());
+  const [limitInput, setLimitInput] = useState("");
+  const [strict, setStrict] = useState(false);
   const [onlySelected, setOnlySelected] = useState(false);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -40,9 +42,14 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
   const included = matches.reduce((count,card)=>count+Number(selected.has(card.id)),0);
   const outside = selected.size - included;
   const all = matches.length > 0 && included===matches.length;
-  const selectionLabel = terms[0]
-    ? (all ? (en?"Deselect matches":"取消匹配项") : (en?"Select matches":"全选匹配项"))
-    : (all ? (en?"Deselect all":"取消全选") : (en?"Select all":"全选"));
+  const limit = limitInput ? Number(limitInput) : undefined;
+  const overLimit = limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1 || limit < selected.size);
+  const remaining = overLimit ? 0 : Math.max(0, (limit ?? Infinity) - selected.size);
+  const clearMatches = all || (remaining === 0 && included > 0);
+  const limited = !clearMatches && remaining > 0 && matches.length - included > remaining;
+  const selectionLabel = limited ? (en ? "Select first" : "选前") : terms[0]
+    ? (clearMatches ? (en?"Deselect matches":"取消匹配项") : (en?"Select matches":"全选匹配项"))
+    : (clearMatches ? (en?"Deselect all":"取消全选") : (en?"Select all":"全选"));
   const pages = Math.max(1, Math.ceil(matches.length / pageSize));
   const current = Math.min(page, pages - 1);
   const displayed = matches.slice(current * pageSize, (current + 1) * pageSize);
@@ -53,6 +60,7 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
   function toggle(cards: Batch["cards"], checked: boolean) {
     const next = new Set(selected);
     for (const card of cards) {
+      if (checked && limit !== undefined && next.size >= limit) break;
       if (checked) next.add(card.id);
       else next.delete(card.id);
     }
@@ -62,11 +70,11 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
   }
 
   async function submit() {
-    if (!batch || !selected.size || busy) return;
+    if (!batch || !selected.size || busy || overLimit) return;
     setBusy(true);
     setError(undefined);
     try {
-      const response = await postStudio({ action: "selected", revision: batch.revision, ids: [...selected] });
+      const response = await postStudio({ action: "selected", revision: batch.revision, ids: [...selected], limit, requireConfidentFront: strict || undefined });
       if (response.status===409) {
         setBatch(undefined);
         setSelected(new Set());
@@ -88,7 +96,7 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
     onClose={onClose} onCancel={event=>{ if (busy) event.preventDefault(); }}>
     <header>
       <strong id="studio-batch-title">{en ? "Generate missing images" : "补生成展馆图"}</strong>
-      {batch && <small>{studioStyleLabel(batch,en)} · {batch.imageModel}</small>}
+      {batch && <small>{studioStyleLabel(batch,en)} · {batch.provider==="minimax" ? "MiniMax" : "OpenAI"} · {batch.imageModel}</small>}
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>dialog.current?.close()}>{en?"Close":"关闭"}</button>
     </header>
     {error && <p role="alert">{messages[error]}</p>}
@@ -97,18 +105,28 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
       <div className="studio-batch-tools">
         <input type="search" value={query} aria-label={search} placeholder={search} disabled={busy}
           onChange={event=>{setQuery(event.target.value); go(0);}} />
-        <button type="button" className="btn btn-secondary" disabled={busy || !matches.length}
-          onClick={()=>toggle(matches,!all)}>
-          {selectionLabel} · {matches.length}
+        <button type="button" className="btn btn-secondary" disabled={busy || !matches.length || (!clearMatches && remaining===0)}
+          onClick={()=>toggle(matches,!clearMatches)}>
+          {selectionLabel} · {clearMatches ? included : limited ? remaining : matches.length}
         </button>
       </div>
+      <div className="studio-batch-options">
+        <label>{en ? "Batch limit" : "本次上限"}
+          <input type="number" inputMode="numeric" min="1" step="1" value={limitInput} aria-invalid={overLimit}
+            placeholder={en ? "Any" : "不限"} disabled={busy} onChange={e=>setLimitInput(e.target.value)} />
+        </label>
+        <label><input type="checkbox" checked={strict} disabled={busy} onChange={e=>setStrict(e.target.checked)} />
+          {en ? "Skip unclear fronts" : "首图识别不确定时跳过"}</label>
+        <small>{en ? "Inspection, editing and review may be billed separately." : "识别、制图与复核可能分别计费"}</small>
+      </div>
+      {overLimit && <small role="alert">{en ? "Enter a whole number of at least " : "上限须为正整数，至少为 "}{Math.max(1, selected.size)}</small>}
       {outside>0 && <small role="status" className="studio-outside">
         {en ? outside+" selected outside this search" : "另有 "+outside+" 张已选卡牌不在搜索结果中"}
       </small>}
       <div className="studio-batch-list" ref={list}>
         {!matches.length && <p className="muted">{en?"No matching cards.":"无匹配卡牌。"}</p>}
         {displayed.map(card=><label className="studio-batch-card" key={card.id}>
-          <input type="checkbox" checked={selected.has(card.id)} disabled={busy} onChange={e=>toggle([card],e.target.checked)} />
+          <input type="checkbox" checked={selected.has(card.id)} disabled={busy || (!selected.has(card.id) && (remaining===0 || overLimit))} onChange={e=>toggle([card],e.target.checked)} />
           <span className="studio-batch-photo" aria-hidden="true">
             <ShowcaseImage src={homeThumbnailPublicPath(card.path)} alt="" rotation={card.rotation} shadow={false} />
           </span>
@@ -124,7 +142,7 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
           <span>{current+1} / {pages}</span>
           <button type="button" className="btn btn-secondary" disabled={current+1===pages} aria-label={en?"Next page":"下一页"} onClick={()=>go(current+1)}>›</button>
         </div>}
-        <button type="button" className="btn" disabled={busy || !selected.size} onClick={submit}>
+        <button type="button" className="btn" disabled={busy || !selected.size || overLimit} onClick={submit}>
           {en?"Queue selected":"加入队列"} · {selected.size}
         </button>
       </footer>

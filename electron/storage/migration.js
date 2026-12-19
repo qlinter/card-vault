@@ -18,7 +18,7 @@ function createMigrationService({ config, inspectDataFolder, ensureDataLayout })
     if (hasExistingStorageData(targetDir)) {
       validateDatabase(path.join(targetDir, "dev.db"));
       const health = inspectDataFolder(targetDir, mapProgress(onProgress, 15, 85));
-      if (health.integrity !== "ok") throw new Error("所选路径中的数据库未通过完整性检查，未切换存储路径。");
+      if (!health.ok) throw new Error("所选目录未通过健康检查，未切换存储路径。" + health.issues.join(" "));
       config.saveStorageConfig(targetDir); reportProgress(onProgress, 100, "已切换到现有 Card Vault 数据目录。");
       return { changed: true, previousPath: sourceDataDir, currentPath: targetDir, usedExistingData: true, health };
     }
@@ -34,7 +34,7 @@ function createMigrationService({ config, inspectDataFolder, ensureDataLayout })
       if (fs.existsSync(sourceDbPath)) createDatabaseSnapshot(sourceDbPath, stagedDbPath, mapProgress(onProgress, 55, 78));
       if (fs.existsSync(stagedDbPath)) validateDatabase(stagedDbPath);
       const health = fs.existsSync(stagedDbPath) ? inspectDataFolder(stagingDir, mapProgress(onProgress, 80, 92)) : null;
-      if (health && health.integrity !== "ok") throw new Error("迁移暂存数据库未通过完整性检查，未切换存储路径。");
+      if (health && !health.ok) throw new Error("迁移副本未通过健康检查，未切换存储路径。" + health.issues.join(" "));
       if (targetExisted) fs.rmdirSync(targetDir);
       fs.renameSync(stagingDir, targetDir); movedIntoPlace = true;
       try { config.saveStorageConfig(targetDir); } catch (error) { fs.renameSync(targetDir, stagingDir); movedIntoPlace = false; if (targetExisted) fs.mkdirSync(targetDir, { recursive: true }); throw error; }

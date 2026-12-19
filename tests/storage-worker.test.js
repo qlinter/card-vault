@@ -1,3 +1,4 @@
+const storagePng = require("./fixtures/storage-png");
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const fs = require("node:fs");
@@ -48,7 +49,7 @@ test("storage worker performs health checks, backups, restores, and path moves o
   const backupDir = path.join(root, "backups");
   fs.mkdirSync(path.join(dataDir, "uploads"), { recursive: true });
   fs.mkdirSync(appDataRoot, { recursive: true });
-  fs.writeFileSync(path.join(dataDir, "uploads", "card.jpg"), "card");
+  fs.writeFileSync(path.join(dataDir, "uploads", "card.jpg"), storagePng);
   fs.writeFileSync(
     path.join(appDataRoot, "storage-config.json"),
     JSON.stringify({ dataDir, backupDir })

@@ -1,4 +1,17 @@
 const exactTranslations: Record<string, string> = {
+  "导出档案数量不一致，请重试。": "Exported card count mismatch. Please try again.",
+  "金额超出可保存的范围。": "Amount exceeds the storage limit.",
+  "金额必须是非负数，CNY 最多保留 2 位小数。请用小数点，逗号仅用于千位分组。": "Enter a nonnegative CNY amount with up to two decimal places. Use a decimal point and commas only for thousands.",
+  "金额必须是非负数，USD 最多保留 2 位小数。请用小数点，逗号仅用于千位分组。": "Enter a nonnegative USD amount with up to two decimal places. Use a decimal point and commas only for thousands.",
+  "同一批次有多行指向同一张卡，请合并后重新预演。": "Multiple rows target the same card. Merge them and preview again.",
+  "证书号相同但评级机构不同，请核对后指定卡牌 ID 或按独立实物新增。": "Certificate matches a different grader. Verify the card ID or create a separate card.",
+  "匹配期间卡牌发生变化，请重新建立预演。": "The matched card has changed. Create a fresh preview.",
+  "匹配到多张卡牌，请映射明确的卡牌 ID。": "Multiple cards match. Map a specific card ID.",
+  "指定的卡牌 ID 不存在，请检查后重新预演。": "Card ID not found. Check the ID and preview again.",
+  "预演后卡牌发生变化，请重新建立批次。": "The card changed after preview. Create a fresh preview.",
+  "主币种已更改，请刷新后核对。": "Primary currency changed. Reload and review.",
+  "收藏数据已变化，请重新核对删除范围。": "Collection data changed. Review the impact again.",
+  "汇率已更改或删除，请刷新后核对。": "This rate has changed or was deleted. Reload and review.",
   "转出回顾": "Disposal recap", "转出张数": "Cards transferred out",
   "获赠": "Gift received", "赠送": "Gift given", "已赠出": "Gifted", "取得方式": "Acquisition method", "获赠日期": "Date received",
   "赠予人": "Giver", "受赠人": "Recipient", "仅看在藏": "In collection only", "取得张数": "Cards acquired",
@@ -57,6 +70,29 @@ const exactTranslations: Record<string, string> = {
   "查看生成任务": "View jobs",
   "失效任务": "Stale jobs",
   "历史图片": "Historical images",
+  "失效预览": "Outdated previews",
+  "历史校准文件": "Past alignment files",
+  "文件缺失": "Missing files",
+  "图片损坏": "Damaged images",
+  "路径无效": "Invalid paths",
+  "队列图片": "Queued image",
+  "草稿图片": "Draft image",
+  "完整检查图片": "Check All Images",
+  "已检查图片解码 · {0} 个文件": "Image decoding checked · {0} files",
+  "已取消检查。": "Check cancelled.",
+  "取消检查": "Cancel Check",
+  "选择备份复检": "Verify a Backup",
+  "复检此备份": "Verify This Backup",
+  "备份复检通过": "Backup verification passed",
+  "备份复检未通过": "Backup verification failed",
+  "最近复检通过 · {0}": "Last check passed · {0}",
+  "最近复检未通过 · {0}": "Last check failed · {0}",
+  "备份中的展馆图已损坏。": "This backup contains damaged studio images.",
+  "备份文件数量与清单不一致。": "The backup file count differs from the manifest.",
+  "该位置的备份已被替换，请重新核对备份路径。": "The backup at this location has changed. Check the path.",
+  "正在检查原图和媒体文件...": "Checking original images and media...",
+  "正在核对备份清单与文件内容...": "Verifying backup files against the manifest...",
+  "正在检查展馆图...": "Checking studio images...",
   "损坏": "Damaged",
   "建立档案": "Archive created",
   "卡牌履历": "Card timeline",
@@ -1144,7 +1180,11 @@ export function translateUiText(value: string): string {
   const text = value.slice(leading.length, value.length - trailing.length);
   const exact = exactTranslations[text];
   if (exact !== undefined) return `${leading}${exact}${trailing}`;
-  let translated = text;
+  let translated = text
+    .replace(/^备份文件校验失败：/, "Backup file verification failed · ")
+    .replace(/^发现 (\d+) 个数据库引用的文件缺失。$/, "Missing referenced files · $1")
+    .replace(/^发现 (\d+) 个损坏或不可读的图片引用。$/, "Damaged or inaccessible images · $1")
+    .replace(/^发现 (\d+) 个无法完整解码的图片引用。$/, "Images that failed to decode · $1");
   for (const [source, target] of phraseTranslations) translated = translated.replaceAll(source, target);
   return `${leading}${translated}${trailing}`;
 }

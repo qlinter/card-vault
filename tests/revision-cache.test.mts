@@ -34,5 +34,6 @@ test("future business records, rolling windows, valuation ageing and UTC day bou
   const midnight = createPortfolioCacheBoundary(new Date("2026-10-24T23:59:59Z")); assert.equal(midnight.expiresAt(), Date.parse("2026-10-25T00:00:00Z"));
   const ageing = createPortfolioCacheBoundary(at);
   ageing.add([{ ...card, transactions: [], valuations: [{ amountMinor: 1n, currency: "CNY", source: "test", createdAt: at, valuedAt: new Date(at.getTime() - 180 * 86400000) }] }]);
-  assert.equal(ageing.expiresAt(), at.getTime() + 1);
+  // Valuations age by business day. No invalidation one millisecond into day 180.
+  assert.equal(ageing.expiresAt(), at.getTime() + 60000);
 });

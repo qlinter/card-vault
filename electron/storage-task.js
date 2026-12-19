@@ -15,18 +15,26 @@ function createTaskStorage(config) {
   });
 }
 
-function runStorageTask(request, reportProgress = () => {}) {
+function runStorageTask(request, reportProgress = () => {}, signal) {
   const storage = createTaskStorage(request?.config);
   const payload = request?.payload || {};
 
   switch (request?.operation) {
     case "backup":
       return storage.backupDataFolder(reportProgress);
+    case "backupStatus":
+      return storage.getBackupSettings();
+    case "backupChoices":
+      return require("./storage/restore").backupChoices(requireString(payload.selectedPath, "selectedPath"));
+    case "verifyBackup":
+      return storage.verifyBackup(payload.sourcePath, reportProgress, signal);
+    case "fullHealth":
     case "health": {
       const dir = payload.dataDir || storage.getDataDir();
-      const health = storage.inspectDataFolder(dir, reportProgress);
-      if (!payload.includeStudio || health.integrity !== "ok") return health;
-      return require("./storage/studio-health").inspectStudioHealth(dir).then(studio => ({ ...health, studio, ok: health.ok && !studio.damaged.length }));
+      if (!payload.includeStudio && request.operation === "health") return storage.inspectDataFolder(dir, reportProgress);
+      return require("./storage/health").inspectAllMedia(dir, reportProgress, {
+        cache: !payload.dataDir, decode: request.operation === "fullHealth", signal
+      });
     }
     case "cleanup":
       return storage.cleanOrphanFiles(reportProgress);
@@ -40,8 +48,7 @@ function runStorageTask(request, reportProgress = () => {}) {
       if (!sourcePath) {
         throw new Error("所选文件夹中未找到可恢复的 dev.db。请选择一键备份生成的日期文件夹或其中的 data 文件夹。");
       }
-      const health = storage.inspectDataFolder(sourcePath, reportProgress);
-      return { sourcePath, health };
+      return storage.verifyBackup(sourcePath, reportProgress);
     }
     case "restore":
       return storage.restoreDataFolder(requireString(payload.sourcePath, "sourcePath"), reportProgress);

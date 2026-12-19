@@ -1,3 +1,4 @@
+const storagePng = require("./fixtures/storage-png");
 const assert = require("node:assert/strict"), test = require("node:test"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { directoryBytes, ensureFreeSpace } = require("../electron/storage/free-space");
 const { createStorageManager } = require("../electron/storage");
@@ -48,7 +49,7 @@ test("successful backup metadata survives a restart and is scoped to the data di
   const manager = createStorageManager(options);
   initializeDatabase(manager.getDbPath());
   manager.ensureDataLayout(manager.getDataDir());
-  fs.writeFileSync(path.join(manager.getUploadsDir(), "draft-test.png"), "draft image");
+  fs.writeFileSync(path.join(manager.getUploadsDir(), "draft-test.png"), storagePng);
   const { DatabaseSync } = require("node:sqlite");
   const db = new DatabaseSync(manager.getDbPath());
   db.prepare("INSERT INTO CardEntryDraft(id,valuesJson) VALUES('draft',?)").run(JSON.stringify({ draftImages: [{ path: "/media/draft-test.png", name: "test.png", rotation: 90 }] }));

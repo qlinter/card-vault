@@ -31,22 +31,29 @@ test("dismissal stays stable, snooze expires, changed evidence reopens the task"
   assert.equal(taskIsVisible(task, { ...state, status: "snoozed", snoozedUntil: now }, now), true);
 });
 
-test("valuation, grading and listing reminders share the 180-day boundary", () => {
+test("valuation becomes stale after 180 days, listing and grading reminders start on day 180", () => {
   for (const days of [60, 90, 179, 180, 181]) {
     const date = new Date(now.getTime() - days * 86400000);
     for (const status of ["grading", "listed"]) {
       const tasks = deriveCollectionTasks([{ ...card, collectionStatus: status, updatedAt: date, _count: { images: 1, transactions: 1 }, valuations: [{ valuedAt: date }] }], now);
-      assert.deepEqual(new Set(tasks.map(task => task.kind)), new Set(days >= 180 ? ["stale", status] : []), status + " at " + days + " days");
+      assert.deepEqual(new Set(tasks.map(task => task.kind)), new Set(days > 180 ? ["stale", status] : days === 180 ? [status] : []), status + " at " + days + " days");
     }
   }
 });
 
+test("ageing follows the reporting currency before foreign quotes and ignores future records", () => {
+  const quote = (currency:string,days:number) => ({currency, valuedAt:new Date(now.getTime()-days*86400000)});
+  const data = { ...card, valuations:[quote("CNY",220),quote("USD",1),quote("CNY",-1)] };
+  assert.ok(deriveCollectionTasks([data],now).some(task=>task.kind==="stale" && task.days===220));
+  assert.equal(deriveCollectionTasks([{...data,reportingCurrency:"USD"}],now).some(task=>task.kind==="stale"),false);
+});
+
 test("unsorted dense valuations select the latest effective date without mutating input", () => {
-  const values = [250, -3, 400, 180, 181].map(days => ({ valuedAt: new Date(now.getTime() - days * 86400000) }));
+  const values = [250, -3, 400, 181, 182].map(days => ({ valuedAt: new Date(now.getTime() - days * 86400000) }));
   const order = values.map(row => row.valuedAt.toISOString());
   const tasks = deriveCollectionTasks([{ ...card, valuations: values }], now);
   const stale = tasks.find(task => task.kind === "stale")!;
-  assert.equal(stale.days, 180);
+  assert.equal(stale.days, 181);
   assert.ok(stale.fingerprint.startsWith(`stale:${values[3].valuedAt.toISOString()}`));
   assert.deepEqual(values.map(row => row.valuedAt.toISOString()), order);
 });

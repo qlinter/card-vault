@@ -8,7 +8,7 @@ import { studioAssetVersion } from "@/lib/studio-crop";
 import { open, readFile } from "node:fs/promises";
 import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
+import { dataRevision, prisma } from "@/lib/prisma";
 import { showcaseOrderBy, toShowcaseWhere } from "@/lib/showcase";
 import { normalizeRecapSpec, recapActivity, representativeIds } from "@/lib/collection-recap";
 import { recapActivitySelect, recapWhere } from "@/lib/collection-recap-service";
@@ -64,7 +64,7 @@ export async function GET(request: NextRequest) {
       ...(cursor && !spec && !id ? { cursor: { id: cursor }, skip: 1 } : {})
     };
     const select = id ? { ...galleryCardSelect, collectionStatus: !guest } : { id: true as const };
-    const revision = id || guest ? undefined : (await prisma.dataRevision.findUniqueOrThrow({ where: { id: 1 } })).revision.toString();
+    const revision = id || guest ? undefined : (await dataRevision()).toString();
 
     // Recap periods are evaluated on decoded dates, including legacy SQLite timestamp formats.
     // Advance the cursor over the scanned rows even if no card in the batch matches the period.

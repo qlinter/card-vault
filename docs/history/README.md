@@ -10,6 +10,7 @@
 
 | 版本 | 中文摘要 | English summary | 记录 |
 | --- | --- | --- | --- |
+| `1.8.0` | 四款展馆摄影样式、生成任务与图片核对，更新导航和数据管理。 | Four studio styles, generation queue, image review and refreshed navigation and data management. | [发布说明](./releases.md#release-v1-8-0) |
 | `1.7.3` | 历史展馆图直达预览、合影较准与分享流程优化。 | Historical image previews, group photo calibration and share workflow improvements. | [发布说明](./releases.md#release-v1-7-3) |
 | `1.7.2` | 单卡履历与赠送、四种合影构图、手动上传展馆图和分区保存 AI 设置。 | Card timelines and gifts, four group layouts, manual studio uploads and separate AI settings. | [发布说明](./releases.md#release-v1-7-2) |
 | `1.7.1` | 展馆图维护与恢复结果修正。 | Studio image management and restore feedback. | [发布说明](./releases.md#release-v1-7-1) |

@@ -1,11 +1,10 @@
 const fs = require("node:fs");
-const path = require("node:path");
 const { runWithPausedLocalServer } = require("../local-server-lifecycle");
 const { createStorageWorkerBridge } = require("./storage-worker-bridge");
 const { createTrustedIpcRegistrar } = require("./security");
 
 function registerStorageIpc({ ipcMain, app, dialog, shell, storage, runtime, logger }) {
-  const { sendStorageProgress, runStorageWorker, withStorageOperation } = createStorageWorkerBridge({ app, runtime, storage, logger });
+  const { sendStorageProgress, runStorageWorker, withStorageOperation, cancelInspection } = createStorageWorkerBridge({ app, runtime, storage, logger });
   const trustedHandle = createTrustedIpcRegistrar(ipcMain, () => runtime.getServerUrl(), event => runtime.requireAccount(event));
 
   trustedHandle("card-vault:choose-storage-directory", async (event) => {
@@ -29,7 +28,41 @@ function registerStorageIpc({ ipcMain, app, dialog, shell, storage, runtime, log
     } catch (error) { logger.appendLog("desktop.log", `Storage path update failed: ${error instanceof Error ? error.message : "Unknown storage path error."}`); throw error; }
   });
 
-  trustedHandle("card-vault:get-backup-settings", async () => storage.getBackupSettings());
+  async function chooseBackup(event, sender, operation) {
+    const restore = operation === "restore";
+    const selected = await dialog.showOpenDialog({
+      title: restore ? "选择要恢复的数据备份文件夹" : "选择要复检的备份文件夹",
+      properties: ["openDirectory"], defaultPath: storage.getBackupDir()
+    });
+    await runtime.requireAccount(event);
+    if (selected.canceled || !selected.filePaths.length) return null;
+    const copies = await runStorageWorker(sender, "backupChoices", { selectedPath: selected.filePaths[0] });
+    if (!copies.length) throw new Error("未找到完整备份，请选择备份日期目录或其中的 data 子目录。");
+    if (copies.length === 1) return copies[0].path;
+    for (let i = 0; ; i = (i + 1) % copies.length) {
+      await runtime.requireAccount(event);
+      const copy = copies[i];
+      const choice = await dialog.showMessageBox({
+        type: "question", title: "选择备份", message: `第 ${i + 1} / ${copies.length} 份 · ${new Date(copy.createdAt).toLocaleString()}`,
+        detail: `卡牌 ${copy.cards ?? "—"} 张 · 卡图 ${copy.images ?? "—"} 张\n${copy.path}`,
+        buttons: ["取消", "下一份", "选择这份"], cancelId: 0, defaultId: 0, noLink: true
+      });
+      await runtime.requireAccount(event);
+      if (choice.response === 2) return copy.path;
+      if (choice.response !== 1) return null;
+    }
+  }
+
+  trustedHandle("card-vault:get-backup-settings", event => runStorageWorker(event.sender, "backupStatus"));
+  trustedHandle("card-vault:cancel-inspection", event => cancelInspection(event.sender));
+  trustedHandle("card-vault:verify-backup", (event, choose) => withStorageOperation(event, "verifyBackup", async sender => {
+    const sourcePath = choose === true ? await chooseBackup(event, sender, "verifyBackup") : undefined;
+    if (sourcePath === null) return { cancelled: true };
+    return runStorageWorker(sender, "verifyBackup", { sourcePath });
+  }));
+  trustedHandle("card-vault:check-all-media", event => withStorageOperation(event, "fullHealth", sender =>
+    runStorageWorker(sender, "fullHealth")
+  ));
   trustedHandle("card-vault:choose-backup-directory", async (event) => {
     try {
       const result = await dialog.showOpenDialog({ title: "选择备份保存路径", properties: ["openDirectory", "createDirectory"], defaultPath: storage.getBackupDir() });
@@ -77,17 +110,13 @@ function registerStorageIpc({ ipcMain, app, dialog, shell, storage, runtime, log
   trustedHandle("card-vault:restore-data-folder", async (event) => withStorageOperation(event, "restore", async (sender) => {
     try {
       sendStorageProgress(sender, "restore", { percent: 1, message: "请选择要恢复的备份文件夹..." });
-      const selected = await dialog.showOpenDialog({ title: "选择要恢复的数据备份文件夹", properties: ["openDirectory"], defaultPath: storage.getBackupDir() });
-      await runtime.requireAccount(event);
-      if (selected.canceled || selected.filePaths.length === 0) return { cancelled: true };
-      const selectedPath = selected.filePaths[0];
+      const selectedPath = await chooseBackup(event, sender, "restore");
+      if (!selectedPath) return { cancelled: true };
       const preflight = await runStorageWorker(sender, "restorePreflight", { selectedPath }, { start: 3, end: 30 }, "restore");
-      if (preflight.health.integrity !== "ok") throw new Error("所选文件夹中的 dev.db 未通过完整性检查。");
-      const resolvedSourceSummary = path.resolve(selectedPath) === path.resolve(preflight.sourcePath) ? "" : `\n已自动定位到最新备份：${preflight.sourcePath}`;
-      const issueSummary = preflight.health.missingFiles.length > 0 ? `\n\n注意：备份中有 ${preflight.health.missingFiles.length} 个数据库引用的图片文件缺失。` : "";
+      if (!preflight.verified) throw new Error(preflight.problem || "备份未通过复检，未恢复。");
       sendStorageProgress(sender, "restore", { percent: 31, message: "备份检查完成，等待恢复确认..." });
       await runtime.requireAccount(event);
-      const confirmation = await dialog.showMessageBox({ type: "warning", title: "确认恢复备份", message: "恢复将替换当前数据目录。程序会先自动备份当前数据，恢复期间本地数据服务会短暂停止。", detail: `恢复来源：${selectedPath}${resolvedSourceSummary}${issueSummary}`, buttons: ["取消", "开始恢复"], defaultId: 0, cancelId: 0, noLink: true });
+      const confirmation = await dialog.showMessageBox({ type: "warning", title: "确认恢复备份", message: "恢复将替换当前数据目录。程序会先自动备份当前数据，恢复期间本地数据服务会短暂停止。", detail: `恢复来源：${preflight.sourcePath}\n卡牌 ${preflight.health.counts.cards} 张 · 卡图 ${preflight.health.counts.images} 张`, buttons: ["取消", "开始恢复"], defaultId: 0, cancelId: 0, noLink: true });
       await runtime.requireAccount(event);
       if (confirmation.response !== 1) return { cancelled: true };
       sendStorageProgress(sender, "restore", { percent: 34, message: "正在暂停本地数据服务..." });

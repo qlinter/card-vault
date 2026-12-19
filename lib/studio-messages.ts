@@ -25,6 +25,7 @@ const reasons:Record<string,[string,string]> = {
   interrupted:["上次生成中断，请核对后手动重试","Interrupted. Check the result before retrying manually."],
   stale:["首图已更改或卡牌已删除","Front changed or card deleted"],
   settings:["请恢复原服务与密钥来源，或清空等待列表后重新提交","Restore the service and key source or clear waiting jobs and resubmit"],
+  "front-uncertain":["首图识别不确定，已跳过制图","Image generation skipped because the front was unclear"],
   "studio-subject":["首图主体不明确，请检查照片","Check the front photo for a clear subject"],
   moderation_blocked:["OpenAI 安全审核已拦截","Blocked by OpenAI safety review"],
   review:["服务商内容审核未通过","Blocked by provider review"],

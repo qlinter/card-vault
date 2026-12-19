@@ -119,6 +119,10 @@ async function main() {
     const picker=await (await fetch(api+"?batch=1")).json();
     assert.deepEqual(picker.cards.map(row=>row.id),["a","b"]);
     assert.equal(picker.style,"album");
+    assert.equal(picker.provider,"openai");
+    const overLimit = await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({action:"selected",ids:["a","b"],limit:1,revision:picker.revision})});
+    assert.equal(overLimit.status,400);
     assert.equal(picker.revision,prior.revision);
     assert.ok(!JSON.stringify(picker).includes(env.OPENAI_API_KEY));
     assert.equal(prior.batch,undefined);
@@ -147,6 +151,8 @@ async function main() {
     assert.deepEqual(checkLimit.jobs.map(j=>j.state),["review","waiting"]);
     const limitedPreview=await get("a");
     assert.equal(limitedPreview.failure,"quota");
+    assert.equal(limitedPreview.previewOrigin.kind,"ai");
+    assert.equal(limitedPreview.previewOrigin.token,checkLimit.jobs[0].token);
     assert.ok(limitedPreview.candidate && !limitedPreview.ready);
     assert.deepEqual(edits(),["check-limit"]);
     await post({action:"clear"});
@@ -179,6 +185,9 @@ async function main() {
     await post({action:"resume"});
     assert.equal((await wait(idle)).ready,1);
     const previous=await get("b");
+    assert.equal(previous.origin.kind,"ai");
+    assert.equal(previous.origin.style,"album");
+    assert.ok(!JSON.stringify(previous.origin).includes(env.OPENAI_API_KEY));
     scenario("label");
     await post({id:"b",action:"redo",version:previous.version});
     const review=await wait(idle);
@@ -186,7 +195,7 @@ async function main() {
     const flagged=await get("b");
     assert.equal(flagged.failure,"mismatch label");
     assert.equal(flagged.assetVersion,previous.assetVersion);
-    for (const action of ["adopt","discard"]) {
+    for (const action of ["discard","adopt","discard"]) {
       const staleChoice=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},
         body:JSON.stringify({id:"b",version:flagged.version,candidate:flagged.candidate,assetVersion:"outdated",action})});
       assert.equal(staleChoice.status,409);
@@ -211,6 +220,11 @@ async function main() {
     assert.ok(!fs.readFileSync(path.join(root,"studio-queue.json"),"utf8").includes(env.OPENAI_API_KEY));
     // A positive final check cannot compensate for an unknown original holder.
     scenario("unsure");
+    const beforeStrict = edits().length;
+    await post({action:"selected",revision:(await get()).revision,ids:["a"],limit:1,requireConfidentFront:true});
+    const skipped = await wait(idle);
+    assert.ok(skipped.jobs.some(job => job.id==="a" && job.reason==="front-uncertain"));
+    assert.equal(edits().length,beforeStrict,"An unclear front must skip editing when requested");
     await post({action:"missing"});
     const unsure=await wait(idle);
     assert.equal(unsure.review,1);
@@ -220,6 +234,44 @@ async function main() {
     assert.equal(uncertain.failure,"uncertain subject");
     assert.ok(uncertain.candidate);
     await post({action:"discard",id:"a",version:uncertain.version,candidate:uncertain.candidate});
+    scenario("dropped");
+    await post({action:"missing"});
+    const failed = (await wait(idle)).jobs.find(job=>job.id==="a" && !job.stale);
+    assert.equal(failed.reason,"generation");
+    assert.equal(failed.state,"failed");
+    const actionsBefore = edits().length;
+    for (const action of ["adopt","discard"]) {
+      const upload = new FormData();
+      upload.set("id","a");
+      upload.set("version",failed.version);
+      upload.set("image",new Blob([fs.readFileSync(path.join(root,"uploads","card.png"))],{type:"image/png"}),"manual.png");
+      const sent = await fetch(api,{method:"POST",headers:{Origin:base},body:upload});
+      assert.equal(sent.status,200,await sent.text());
+      const preview = await get("a");
+      assert.deepEqual(preview.previewOrigin,{kind:"upload"});
+      await post({ action, id:"a", version:failed.version, candidate:preview.candidate, assetVersion:preview.assetVersion });
+      const status = await get("a");
+      if (action==="discard" && !status.ready) {
+        assert.equal(status.failure,failed.reason);
+        assert.equal(status.origin,null);
+      } else {
+        assert.deepEqual(status.origin,{kind:"upload"});
+        assert.equal(status.failure,null);
+      }
+      assert.equal(status.previewOrigin,null);
+      const recovered = (await get()).jobs.find(job=>job.token===failed.token);
+      assert.equal(recovered.state,"failed");
+      assert.equal(recovered.reason,failed.reason);
+    }
+    assert.equal(edits().length,actionsBefore);
+    const accepted = path.join(root, "studio-images", failed.version);
+    const uploaded = fs.readFileSync(accepted);
+    fs.writeFileSync(accepted,uploaded.subarray(0,9));
+    assert.equal((await get("a")).damaged,true);
+    assert.ok((await get()).damaged.some(card=>card.id==="a"));
+    assert.ok(!(await get()).pending.includes("a"));
+    fs.writeFileSync(accepted,uploaded);
+    assert.equal((await get("a")).origin.kind,"upload");
     const {appendCardFields, appendServerActionFields}=require("./test-card-flow");
     async function enterCard(automatic) {
       fs.writeFileSync(config,JSON.stringify({studio:{style:"classic",automatic}}));
@@ -273,6 +325,7 @@ async function main() {
     assert.equal(edits().length,editCount);
     const status=await get(automatic);
     assert.equal(status.failure,"uncertain unavailable");
+    assert.equal(status.previewOrigin,null,"An interrupted legacy image has no recorded model");
     assert.ok(status.candidate);
     assert.deepEqual(fs.readFileSync(file),original);
     fs.writeFileSync(file+".preview",original.subarray(0,32));

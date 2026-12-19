@@ -1,11 +1,11 @@
-import { sharePublicationInclude } from "@/lib/share-card-catalog";
+import { loadSharePublication } from "@/lib/share-catalog-service";
 import { UiText, UiElement } from "@/components/ui-text";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
 import { showcasePhotos } from "@/lib/studio-images";
 import { ShowcaseSourceSwitch } from "@/components/showcase-source-switch";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/prisma";
+import { mapCardAssets } from "@/lib/card-batches";
 import { previewCover, previewImage, publicationContent, toPublicExportCard } from "@/lib/share-export-data";
 import { renderPreviewDocument } from "@/lib/share-export-render";
 import type { ExportData } from "@/lib/share-export-types";
@@ -18,17 +18,14 @@ type PreviewSharePageProps = {
 
 export default async function PreviewSharePage({ params }: PreviewSharePageProps) {
   const { id } = await params;
-  const share = await prisma.shareCollection.findUnique({
-    where: { id },
-    include: sharePublicationInclude
-  });
+  const share = await loadSharePublication(id);
 
   if (!share) {
     notFound();
   }
 
   const studio = await prefersStudioImages();
-  const imagesByItem = await Promise.all(share.items.map(({ card }) => showcasePhotos(card, studio)));
+  const imagesByItem = await mapCardAssets(share.items, ({ card }) => showcasePhotos(card, studio));
   const content = publicationContent(share);
   const customCover = share.coverImagePath?.startsWith("/share-covers/") ? share.coverImagePath : null;
   const customBackground = share.backgroundImagePath?.startsWith("/share-backgrounds/")

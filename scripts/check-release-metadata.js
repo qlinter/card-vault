@@ -24,10 +24,11 @@ for (const readmeName of ["README.md", "README.en.md"]) {
   assert.ok(readme.includes(`card-vault-${downloadVersion}-portable.zip`), `${readmeName} portable filename is stale`);
 }
 
-const releaseNotesPath = path.join(rootDir, "docs", `release-v${version}.md`);
-assert.ok(fs.existsSync(releaseNotesPath), `missing release notes: ${releaseNotesPath}`);
+const docs = fs.readFileSync(path.join(rootDir, "docs", "README.md"), "utf8");
+const currentSection = docs.split('<a id="current-release"></a>')[1]?.trim().split(/\r?\n## /)[0];
+assert.equal(currentSection?.split(/\r?\n/, 1)[0], `## v${version} 版本说明`, "Current release heading is stale");
 assert.match(currentReleaseNotes.date, /^\d{4}-\d{2}-\d{2}$/, "release date must use YYYY-MM-DD format");
-assert.ok(fs.readFileSync(releaseNotesPath, "utf8").includes(currentReleaseNotes.date), "in-app release date does not match release documentation");
+assert.ok(currentSection.includes(currentReleaseNotes.date), "in-app release date does not match release documentation");
 assert.equal(currentReleaseNotes.highlights.zh.length, currentReleaseNotes.highlights.en.length, "release highlight languages must stay aligned");
 for (const highlights of Object.values(currentReleaseNotes.highlights)) {
   assert.ok(highlights.length > 0 && highlights.every(value => typeof value === "string" && value.trim()), "release highlights must be non-empty");

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { studioImageUrl, studioPreviewUrl } from "@/lib/showcase-source";
 import type { ReviewAction, StudioStatus } from "./studio-client";
+import { studioStyleLabel } from "@/lib/studio-messages";
 import { useLanguage } from "./language-provider";
 import { ShowcaseImage } from "./showcase-image";
 import { ShowcaseLightbox } from "./showcase-lightbox";
@@ -27,7 +28,10 @@ export function StudioPhotos({id, status, front, disabled, onReview, showFront=f
   const active = index===null ? null : images[index];
 
   function zoomButton(image:typeof saved, thumbnail?:string) {
-    return <button type="button" className="studio-zoom" aria-label={image.label} aria-haspopup="dialog" onClick={()=>setIndex(images.indexOf(image))}>
+    const origin = image === proposed ? status.previewOrigin : image === current ? status.origin : null;
+    const source = origin?.kind === "upload" ? (en ? "Local upload" : "本机上传")
+      : origin?.kind === "ai" ? [origin.provider === "openai" ? "OpenAI" : "MiniMax", origin.imageModel, studioStyleLabel(origin, en)].join(" · ") : undefined;
+    return <button type="button" className="studio-zoom" title={source} aria-label={image.label} aria-haspopup="dialog" onClick={()=>setIndex(images.indexOf(image))}>
       {showFront
         ? <ShowcaseImage src={image.path} alt={image.label} rotation={image.rotation} eager shadow={false}
           onStatus={image===proposed ? state=>setLoaded(state==="loaded") : undefined} />

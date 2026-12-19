@@ -1,6 +1,7 @@
 "use server";
 
-import { sharePublicationInclude } from "@/lib/share-card-catalog";
+import { cardBatches } from "@/lib/card-batches";
+import { loadSharePublication } from "@/lib/share-catalog-service";
 import { requireAccount } from "@/lib/account-server";
 
 import { randomUUID } from "crypto";
@@ -150,9 +151,9 @@ async function createShareStructure(
         sortOrder: index
       }
     });
-    if (section.cardIds.length > 0) {
+    for (const ids of cardBatches(section.cardIds)) {
       await transaction.shareCollectionItem.updateMany({
-        where: { shareCollectionId, cardId: { in: section.cardIds } },
+        where: { shareCollectionId, cardId: { in: ids } },
         data: { sectionId: created.id }
       });
     }
@@ -269,10 +270,7 @@ export async function exportShareCollectionAction(shareId: string, formData: For
   try {
     const requestedMode = formData.get("exportMode");
     const mode: ShareExportMode = requestedMode === "static" ? "static" : "drop";
-    const collection = await prisma.shareCollection.findUnique({
-      where: { id: shareId },
-      include: sharePublicationInclude
-    });
+    const collection = await loadSharePublication(shareId);
 
     if (!collection) {
       throw new Error("分享集不存在或已删除。");

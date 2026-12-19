@@ -1,5 +1,6 @@
 import { currentFinancialCutoff } from "./financial-business-day.ts";
 import "server-only";
+import { cardPages } from "./card-batches";
 import { setImmediate as yieldToRequests } from "node:timers/promises";
 import { buildCardFilters } from "./card-helpers";
 import { portfolioAnalysisCardSelect } from "./card-query-shapes";
@@ -47,22 +48,22 @@ export async function loadPortfolioSnapshot(value: unknown, options: LoadPortfol
   }
   const earliest = dates[0]?.earliest;
   const accumulator = createPortfolioBatchAccumulator(buildPortfolioScope(query), config, asOf, earliest === null || earliest === undefined ? undefined : new Date(Number(earliest)).toISOString().slice(0, 7), options);
-  let queryMs = performance.now() - startedAt, computeMs = 0, cursor: string | undefined;
+  let queryMs = performance.now() - startedAt, computeMs = 0;
   let batches = 0, maxBatchRecords = 0;
-  for (;;) {
+  const pages = cardPages(async args => {
     // Give streaming responses, navigation and other local requests a turn between batches.
     await yieldToRequests();
     const queryStart = performance.now();
-    const page = await prisma.card.findMany({ where, select: portfolioAnalysisCardSelect, orderBy: { id: "asc" }, take: 250, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
+    const rows = await prisma.card.findMany({ ...args, select: portfolioAnalysisCardSelect });
     queryMs += performance.now() - queryStart;
+    return rows;
+  }, where);
+  for await (const page of pages) {
     const computeStart = performance.now();
     accumulator.add(page.map(card => ({ ...card, imageCount: card._count.images })));
     computeMs += performance.now() - computeStart;
     batches++;
     maxBatchRecords = Math.max(maxBatchRecords, page.reduce((sum, card) => sum + card.transactions.length + card.expenses.length + card.valuations.length, 0));
-    if (page.length < 250)
-      break;
-    cursor = page.at(-1)!.id;
   }
   const finalizeStart = performance.now();
   const result = accumulator.finish();

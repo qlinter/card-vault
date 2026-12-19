@@ -1,4 +1,4 @@
-import { existingStudioFile } from "@/lib/studio-images";
+import { studioFileIndex } from "@/lib/studio-images";
 import { studioImageUrl } from "@/lib/showcase-source";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
 import { ShowcaseSourceSwitch } from "./showcase-source-switch";
@@ -44,7 +44,8 @@ function toPickerCard(studio: boolean, card: ShareCatalogCard, item?: ShareColle
 export async function ShareCollectionForm({ action, cards, share, error }: ShareCollectionFormProps) {
   const selected = new Map((share?.items ?? []).map(item => [item.cardId, item]));
   const studio = await prefersStudioImages();
-  const pickerCards = await Promise.all(cards.map(async card => toPickerCard(studio && Boolean(await existingStudioFile(card)), card, selected.get(card.id))));
+  const files = studio ? await studioFileIndex() : null;
+  const pickerCards = cards.map(card => toPickerCard(files?.ready(card) ?? false, card, selected.get(card.id)));
   const presentation = sanitizeSharePresentationCards(
     parseSharePresentation(share?.presentationConfig),
     share?.items.map((item) => item.cardId) ?? []

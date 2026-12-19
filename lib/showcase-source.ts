@@ -12,7 +12,7 @@ export function studioImageUrl(id: string, thumbnail = false, version?: string |
 }
 
 export function studioPreviewUrl(name: string, options?: { version?: string | null; candidate?: string }) {
-  const query = options?.candidate ? "&candidate=" + encodeURIComponent(options.candidate) : versionQuery(options?.version);
+  const query = options?.candidate !== undefined ? "&candidate=" + encodeURIComponent(options.candidate) : versionQuery(options?.version);
   return "/api/studio?image=" + encodeURIComponent(name) + query;
 }
 

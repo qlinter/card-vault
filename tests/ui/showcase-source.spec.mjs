@@ -184,6 +184,7 @@ test("card editor preserves the accepted image until an owner adopts its current
     const jpeg = await sharp(after).jpeg().toBuffer();
     await picker.setInputFiles({ name: "manual.jpg", mimeType: "image/jpeg", buffer: jpeg });
     await expect(proposed).toBeVisible();
+    await expect(proposed.locator(".studio-zoom")).toHaveAttribute("title","本机上传");
     expect((await status()).ready).toBe(false);
     const awaitingReview = await inventory();
     expect(awaitingReview.ready).toBe(pending.ready);
@@ -191,6 +192,7 @@ test("card editor preserves the accepted image until an owner adopts its current
     await panel.getByRole("button", { name: "采用新图" }).click();
     await expect(proposed).toHaveCount(0);
     await expect(panel.getByRole("img", { name:"当前展馆图" })).toBeVisible();
+    await expect(panel.locator(".studio-zoom")).toHaveAttribute("title","本机上传");
     expect((await status()).failure).toBeNull();
     expect((await inventory()).ready).toBe(pending.ready + 1);
     const shown = await request.get("/api/immersive?studio=png&id=" + id);
@@ -201,7 +203,7 @@ test("card editor preserves the accepted image until an owner adopts its current
     await page.close();
     withUiDatabase(db => db.prepare("DELETE FROM Card WHERE id=?").run(id));
     // Windows can still hold the last image request briefly after the page closes.
-    for (const file of [accepted, preview, accepted + ".error"]) {
+    for (const file of [accepted, preview, accepted + ".error", accepted + ".source.json", preview + ".source.json"]) {
       await expect(async () => { await rm(file, { force: true }); }).toPass({ timeout: 5000 });
     }
   }

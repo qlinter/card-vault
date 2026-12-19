@@ -1,3 +1,4 @@
+import { readRequestText } from "@/lib/request-body";
 import { NextRequest, NextResponse } from "next/server";
 import { ACCOUNT_COOKIE, GUEST_COOKIE, AccountError, createAccountStore } from "@/lib/account-store";
 import { localRequestOrigin } from "@/lib/local-session-security";
@@ -17,19 +18,9 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "invalid-origin" }, { status: 403, headers });
   }
   try {
-    if (Number(request.headers.get("content-length")) > 8192) throw new AccountError("invalid-request");
-    const reader = request.body?.getReader();
-    if (!reader) throw new AccountError("invalid-request");
-    const chunks: Uint8Array[] = []; let size = 0;
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > 8192) { await reader.cancel(); throw new AccountError("invalid-request"); }
-      chunks.push(value);
-    }
     let input;
-    try { input = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { throw new AccountError("invalid-request"); }
+    try { input = JSON.parse(await readRequestText(request, 8192)); }
+    catch { throw new AccountError("invalid-request"); }
     if (!input || typeof input !== "object" || Array.isArray(input) || typeof input.action !== "string") throw new AccountError("invalid-request");
     const result = await createAccountStore().execute(input.action, input, request.cookies.get(ACCOUNT_COOKIE)?.value, request.cookies.get(GUEST_COOKIE)?.value);
     const { token, guestToken, clearGuest, ...payload } = result;

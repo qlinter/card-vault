@@ -19,6 +19,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const locale = normalizeUiLocale(cookieStore.get(UI_LOCALE_COOKIE)?.value);
   return {
     title: "Card Vault",
+    icons: { icon: "/favicon.ico" },
     description: locale === "en"
       ? "A local desktop app for cataloging, managing, showcasing, and sharing sports cards."
       : "个人球星卡的本地录入、管理、展示与分享。"

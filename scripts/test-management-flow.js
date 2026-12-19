@@ -30,10 +30,52 @@ async function main() {
     assert.equal(db.prepare("SELECT holdingQuantity FROM Card WHERE id=?").get(cardId).holdingQuantity, 1);
     assert.equal(db.prepare("SELECT amountMinor FROM CardTransaction WHERE cardId=?").get(cardId).amountMinor, 12025);
     assert.equal((await post(input)).id, preview.id); await all(preview.id, "apply"); assert.equal(db.prepare("SELECT COUNT(*) n FROM Card").get().n, 1);
+    const previewRow = (policy, values) => post({ action: "preview", policy, headers: Object.keys(values),
+      mapping: Object.fromEntries(Object.keys(values).map(key => [key, key])), rows: [Object.values(values)] });
+    const original = db.prepare("SELECT * FROM Card WHERE id=?").get(cardId);
+    const newCard = { id: cardId, playerName: "Duplicate", cardTitle: "Other copy", sport: "Football", notes: "Do not overwrite" };
+    const separate = await previewRow("separate", newCard);
+    assert.equal(separate.rows[0].operation, "create");
+    const copy = (await all(separate.id, "apply")).rows[0];
+    assert.equal(copy.status, "applied"); assert.notEqual(copy.cardId, cardId);
+    assert.deepEqual(db.prepare("SELECT * FROM Card WHERE id=?").get(cardId), original);
+    await all(separate.id, "undo");
+    const flags = await previewRow("update", { id: " " + cardId + " ", serialNumber: "03", autoType: "Signature", patchType: "Patch" });
+    assert.equal((await all(flags.id, "apply")).counts.applied, 1);
+    assert.equal(db.prepare("SELECT isSerialNumbered AND isAutograph AND isPatch ok FROM Card WHERE id=?").get(cardId).ok, 1);
+    await all(flags.id, "undo");
+    const cert = await previewRow("update", { id: cardId, certNumber: "A 001", gradingCompany: "BGS" });
+    await all(cert.id, "apply");
+    const match = await previewRow("skip", { certNumber: "  Ａ00１ " });
+    assert.equal((await all(match.id, "apply")).counts.skipped, 1);
+    assert.equal((await previewRow("update", { certNumber:"a001", gradingCompany:"PSA" })).counts.failed, 1);
+    await all(cert.id, "undo");
+    const price = { playerName:"Currency", cardTitle:"Card", sport:"Football", purchaseDate:"2026-01-01" };
+    for (const purchasePrice of ["12,50", "1 2"]) {
+      const invalid = await previewRow("separate", { ...price, purchasePrice });
+      assert.equal(invalid.counts.failed, 1);
+      assert.equal((await all(invalid.id, "apply")).counts.failed, 1);
+    }
+    const valid = await previewRow("separate", { ...price, purchasePrice:"1,234.56" });
+    assert.equal(valid.rows[0].amounts.purchasePrice, "CNY 1234.56");
+    const duplicates = await post({action:"preview", policy:"skip", headers:["playerName","cardTitle","sport","certNumber"],
+      mapping:{playerName:"playerName",cardTitle:"cardTitle",sport:"sport",certNumber:"certNumber"},
+      rows:[["One","Copy A","Football","XX-001"],["Two","Copy B","Football"," xx-００１ "]]});
+    assert.deepEqual(duplicates.rows.map(row => row.operation), ["create","skip"]);
+    assert.equal(duplicates.rows[1].duplicateOf, 2);
+    const sameTarget = await post({action:"preview",policy:"update",headers:["id","notes"],mapping:{id:"id",notes:"notes"},
+      rows:[[cardId,"attempt 1"],[cardId,"attempt 2"]]});
+    assert.equal(sameTarget.counts.failed,2);
+    assert.equal((await all(sameTarget.id,"apply")).counts.failed,2);
+    const dupResult = await all(duplicates.id,"apply");
+    assert.equal(dupResult.counts.applied,1); assert.equal(dupResult.counts.skipped,1);
+    await all(duplicates.id,"undo");
     const updatePreview = (field, value) => post({ action: "preview", headers: ["id", field], rows: [[cardId, value]], mapping: { id: "id", [field]: field }, policy: "update" });
     const removedBulk = await fetch(base + "/api/data-center", { method: "POST", headers: { "Content-Type": "application/json", Origin: base }, body: JSON.stringify({ action: "bulk", ids: [cardId], field: "tags", value: "retired" }) });
     assert.equal(removedBulk.status, 400);
-    const bulk = await updatePreview("tags", "Tag,核心"); await all(bulk.id, "apply");
+    const bulk = await updatePreview("tags", "Tag,核心");
+    assert.deepEqual(bulk.rows[0].changes,{tags:[null,"Tag,核心"]});
+    await all(bulk.id, "apply");
     assert.equal(db.prepare("SELECT tags FROM Card WHERE id=?").get(cardId).tags, "Tag,核心");
     await all(bulk.id, "undo"); assert.equal(db.prepare("SELECT tags FROM Card WHERE id=?").get(cardId).tags, null);
     // Retired jobs must not be read, executed, undone or re-previewed.
@@ -154,7 +196,10 @@ async function main() {
 
     // Dense history and mixed SQLite date encodings must preserve digest semantics.
     const baseline = await get("/api/home-overview?tasks=1&handled=1");
-    const clock = Date.now(), recent = clock - 2 * 86400000, future = clock + 2 * 86400000;
+    // Valuations store a local calendar date at UTC midnight. Digest events are instants.
+    const now = new Date();
+    const businessDay = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+    const clock = now.getTime(), recent = clock - 2 * 86400000, future = clock + 2 * 86400000;
     db.exec("PRAGMA foreign_keys=ON");
     const fixtureCard = db.prepare("INSERT INTO Card(id,playerName,cardTitle,sport,createdAt) VALUES(?, 'History fixture', 'Boundary', 'Basketball', ?)");
     fixtureCard.run("digest-text", new Date(recent).toISOString());
@@ -165,7 +210,7 @@ async function main() {
     for (const [id, date] of [["digest-text", new Date(recent).toISOString()], ["digest-numeric", recent], ["digest-future", future]]) {
       fixtureBuy.run(id, id, date); fixtureValue.run(id, id, date);
     }
-    for (let n = 0; n < 300; n++) fixtureValue.run("old-" + n, "digest-future", new Date(clock - (200 + n) * 86400000).toISOString());
+    for (let n = 0; n < 300; n++) fixtureValue.run("old-" + n, "digest-future", new Date(businessDay - (200 + n) * 86400000).toISOString());
     const dense = await get("/api/home-overview?tasks=1&handled=1");
     assert.equal(dense.digest.newCards, baseline.digest.newCards + 2);
     assert.equal(dense.digest.purchases, baseline.digest.purchases + 2);
@@ -195,8 +240,8 @@ async function main() {
       await get("/api/cards");
       assert.equal(db.prepare("SELECT COUNT(*) n FROM CardReportDirty").get().n, 0);
       assert.deepEqual(db.prepare("SELECT cardId FROM ReportWrites ORDER BY cardId").all().map(row => row.cardId), ["perf-00001", "perf-00002"]);
-      const today = new Date().toISOString().slice(0, 10);
-      const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const today = new Date(businessDay).toISOString().slice(0, 10);
+      const yesterday = new Date(businessDay - 86400000).toISOString().slice(0, 10);
       db.prepare("UPDATE CardValuation SET valuedAt=? WHERE cardId='perf-00001'").run(today + "T00:00:00.000Z");
       await get("/api/cards");
       db.exec("UPDATE CardReport SET valueMinor=NULL WHERE cardId='perf-00001'; DELETE FROM ReportWrites");

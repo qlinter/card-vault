@@ -9,6 +9,12 @@ for (const locale of ['zh', 'en']) test(`backup status waits for a successful re
       getBackupSettings: async () => loaded ? { path: 'D:\\Backups', lastBackup } : new Promise(resolve => {
         window.resolveBackupSettings = () => { loaded = true; resolve({ path: 'D:\\Backups', lastBackup }); };
       }),
+      verifyBackup: async () => {
+        const verified = !lastBackup.checkedAt;
+        const checkedAt = new Date().toISOString();
+        lastBackup = { ...lastBackup, verified, checkedAt, available:verified };
+        return { verified, checkedAt, sourcePath: "First copy" };
+      },
       backupDataFolder: async () => {
         lastBackup = { createdAt: new Date().toISOString(), bytes: 1048576, imageCount: 3, available: true };
         return { backupRoot: 'D:\\Backups', backupPath: 'D:\\Backups\\first' };
@@ -26,6 +32,12 @@ for (const locale of ['zh', 'en']) test(`backup status waits for a successful re
   await expect(backup.getByRole('status')).not.toContainText(empty);
   await expect(backup.getByRole('status')).toContainText(locale === 'en' ? '3 images' : '3 张图片');
   await expect(backup.getByRole('status')).toContainText(locale === 'en' ? 'Integrity' : '完整性校验');
+  const verify = backup.getByRole("button", {name: locale === "en" ? "Verify This Backup" : "复检此备份"});
+  await verify.click();
+  await expect(backup.getByRole("status")).toContainText(locale === "en" ? "Last check passed" : "最近复检通过");
+  await verify.click();
+  await expect(backup.getByRole("status")).toContainText(locale === "en" ? "Last check failed" : "最近复检未通过");
+  await expect(backup.getByRole("status")).toContainText(locale === "en" ? "backup is unavailable" : "备份文件当前不可用");
 });
 
 for (const mode of ['unavailable', 'failed']) test(`backup does not claim an empty history when settings are ${mode}`, async ({ page }) => {

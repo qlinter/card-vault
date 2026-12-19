@@ -25,3 +25,13 @@ test("build tools resolve solution files and TypeScript projects with the audite
   assert.equal(parserGlob.isDynamicPattern("**/tsconfig.json"), true);
   assert.deepEqual(parserGlob.globSync("**/tsconfig.json", { ...options, ignore: ["**/node_modules/**"] }), ["src/tsconfig.json"]);
 });
+
+test("both archiver helpers expand ZIP paths with the production glob API", t => {
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), "cv-archive-glob-"));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  for (const file of ["cards.csv", "private.csv", "other.txt"]) fs.writeFileSync(path.join(cwd, file), "");
+  for (const owner of ["archiver", "zip-stream"]) {
+    const helper = createRequire(require.resolve(owner))("archiver-utils/file");
+    assert.deepEqual(helper.expand({ cwd }, ["*.csv", "!private.csv"]), ["cards.csv"]);
+  }
+});

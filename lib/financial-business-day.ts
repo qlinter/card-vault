@@ -7,6 +7,16 @@ export function storedBusinessDay(date: Date): number {
   return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
+export const stalePortfolioValuationDays = 180;
+
+export function valuationAgeDays(valuedAt: Date, asOf: Date) {
+  return Math.max(0, (storedBusinessDay(asOf) - storedBusinessDay(valuedAt)) / 86_400_000);
+}
+
+export function isStaleValuation(valuedAt: Date, asOf: Date) {
+  return valuationAgeDays(valuedAt, asOf) > stalePortfolioValuationDays;
+}
+
 // Current reports include today's date-only records even before UTC midnight.
 export function currentFinancialCutoff(now = new Date()): Date {
   const start = localBusinessDay(now).getTime();

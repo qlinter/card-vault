@@ -43,7 +43,7 @@ export function createDataCollector(asOf = new Date(), { includeRows = true }: {
       const fact = reporting.cardFacts.get(card)!;
       const position = fact.positions.find(item => item.currency === currency);
       const financial = [...new Set([...card.missing, ...(fact.quantity > 0 && !fact.valuation ? ["VALUATION"] : [])])];
-      const assessment = assessPortfolioCardQuality({ playerName: original.playerName, cardTitle: original.cardTitle || "", sport: original.sport, imageCount: original.imageCount || 0, transactionCount: original.transactions.length, valuations: original.valuations }, asOf);
+      const assessment = assessPortfolioCardQuality({ playerName: original.playerName, cardTitle: original.cardTitle || "", sport: original.sport, imageCount: original.imageCount || 0, transactionCount: original.transactions.length, valuations: card.valuations }, asOf);
       const issues: DataIssue[] = financial.map(reason => ({ key: reason.startsWith("FX ") ? "missing_fx" : reason.startsWith("COST") ? "missing_cost" : "missing_valuation", label: reason.startsWith("FX ") ? "缺汇率" : reason.startsWith("COST") ? "缺成本记录" : "缺少估值", financial: true }));
       assessment.issueTypes.forEach((key, i) => {
         if (fact.quantity === 0 && ["missing_valuation", "stale_valuation"].includes(key)) return;

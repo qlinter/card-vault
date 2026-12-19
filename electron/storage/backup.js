@@ -2,8 +2,10 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { copyDataFilesForBackup, createDatabaseSnapshot } = require("./database-snapshot");
 const { mapProgress, reportProgress } = require("./progress");
-const { inspectDataFolder } = require("./health");
-const { writeBackupManifest } = require("./backup-manifest");
+const { inspectAllMedia, inspectDataFolder } = require("./health");
+const { validateDatabase } = require("../../scripts/database-schema");
+const { pathsEqual } = require("./file-utils");
+const { checkBackupFiles, recheckBackupManifest, writeBackupManifest } = require("./backup-manifest");
 const { directoryBytes, ensureFreeSpace } = require("./free-space");
 const { createHash } = require("node:crypto");
 
@@ -31,8 +33,8 @@ function createBackupService({ config, ensureDataLayout }) {
   function chooseBackupDir(selectedPath) {
     const backupDir = path.resolve(selectedPath);
     config.validateBackupDir(backupDir);
-    config.saveBackupConfig(backupDir);
     fs.mkdirSync(backupDir, { recursive: true });
+    config.saveBackupConfig(backupDir);
     return { path: backupDir };
   }
   function backupDataFolder(onProgress) {
@@ -55,9 +57,7 @@ function createBackupService({ config, ensureDataLayout }) {
       fs.rmSync(targetDbPath, { force: true });
       createDatabaseSnapshot(sourceDbPath, targetDbPath, mapProgress(onProgress, 62, 96));
       const health = inspectDataFolder(targetDataDir);
-      if (health.integrity !== "ok" || health.missingFiles.length > 0) {
-        throw new Error(`备份验证失败：数据库异常或有 ${health.missingFiles.length} 个引用文件缺失。请检查数据健康后重试。`);
-      }
+      if (!health.ok) throw new Error("备份验证失败：" + health.issues.slice(0, 3).join(" "));
       const sourceKey = sourceIdentity();
       const manifest = writeBackupManifest(targetDataDir);
       lastBackup = { path: targetDataDir, dataPath: path.resolve(sourceDataDir), sourceKey, createdAt: manifest.createdAt, bytes: manifest.files.reduce((sum, file) => sum + file.bytes, 0), fileCount: manifest.files.length, imageCount: manifest.files.filter(file => /\.(?:jpg|jpeg|png|webp)$/i.test(file.name)).length, verified: true };
@@ -68,13 +68,56 @@ function createBackupService({ config, ensureDataLayout }) {
     reportProgress(onProgress, 100, "备份完成。");
     return { backupRoot: backupDir, datePath: dateDir, backupPath: targetDataDir, metadataWarning };
   }
-  function getBackupSettings() {
+  function currentBackup() {
     const last = config.loadStorageConfig().lastBackup;
-    const valid = last && typeof last.path === "string" && Number.isFinite(Date.parse(last.createdAt)) && Number.isFinite(last.bytes) && Number.isFinite(last.imageCount);
-    const lastBackup = valid && last.dataPath === path.resolve(config.getDataDir()) && last.sourceKey === sourceIdentity() ? { ...last, available: fs.existsSync(path.join(last.path, "backup-manifest.json")) } : null;
-    return { path: config.getBackupDir(), lastBackup };
+    if (!last || typeof last.path !== "string" || !path.isAbsolute(last.path) ||
+        !Number.isFinite(Date.parse(last.createdAt)) || !Number.isFinite(last.bytes) || !Number.isFinite(last.imageCount)) return null;
+    return last.dataPath === path.resolve(config.getDataDir()) && last.sourceKey === sourceIdentity() ? last : null;
   }
-  return { chooseBackupDir, backupDataFolder, getBackupSettings };
+
+  function getBackupSettings() {
+    const last = currentBackup();
+    const settings = { path: config.getBackupDir(), lastBackup: null };
+    if (last) {
+      let available = false;
+      try {
+        const manifest = checkBackupFiles(last.path);
+        available = manifest.createdAt === last.createdAt;
+      } catch { /* The directory may have been moved, disconnected or changed. */ }
+      settings.lastBackup = { ...last, available };
+    }
+    return settings;
+  }
+
+  async function verifyBackup(selectedPath, onProgress, signal) {
+    const last = currentBackup();
+    const sourcePath = selectedPath || last?.path;
+    if (!sourcePath) throw new Error("当前收藏库尚无成功备份记录。");
+    if (pathsEqual(sourcePath, config.getDataDir())) throw new Error("请选择备份副本，不能选择当前收藏目录。");
+    const isLast = last && pathsEqual(last.path, sourcePath);
+    let health, problem;
+    try {
+      const verification = await recheckBackupManifest(sourcePath, mapProgress(onProgress, 0, 40), signal);
+      if (isLast && verification.createdAt !== last.createdAt) throw new Error("该位置的备份已被替换，请重新核对备份路径。");
+      validateDatabase(path.join(sourcePath, "dev.db"));
+      signal?.throwIfAborted();
+      health = await inspectAllMedia(sourcePath, mapProgress(onProgress, 40, 100), { signal });
+      if (!health.ok) problem = health.issues[0] || "备份中的展馆图已损坏。";
+    } catch (error) {
+      problem = error instanceof Error ? error.message : "备份复检失败。";
+    }
+    signal?.throwIfAborted();
+    const checkedAt = new Date().toISOString();
+    const verified = !problem;
+    if (isLast) {
+      const current = currentBackup();
+      if (current?.path === last.path && current.createdAt === last.createdAt) {
+        config.saveBackupResult({ ...current, verified, checkedAt });
+      }
+    }
+    return { sourcePath, checkedAt, verified, problem, health };
+  }
+  return { chooseBackupDir, backupDataFolder, getBackupSettings, verifyBackup };
 }
 
 module.exports = { createBackupService, dateFolderName, uniqueBackupTarget };

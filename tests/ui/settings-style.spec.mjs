@@ -100,10 +100,9 @@ test("backup shows its empty state and import selections retain their state", as
   await page.setViewportSize({ width: 1100, height: 760 });
   await page.goto("/settings#data-settings", { waitUntil: "networkidle" });
   const backup = page.locator(".backup-settings");
-  await expect(backup.getByRole("button")).toHaveText(["设置备份路径", "一键备份", "备份恢复"]);
+  await expect(backup.getByRole("button")).toHaveText(["设置备份路径", "一键备份", "选择备份复检", "备份恢复"]);
   const buttonColors = await backup.getByRole("button").evaluateAll(buttons => buttons.map(button => { const style = getComputedStyle(button); return [style.backgroundColor, style.color, style.borderColor]; }));
-  expect(buttonColors[1]).toEqual(buttonColors[0]);
-  expect(buttonColors[2]).toEqual(buttonColors[0]);
+  for (const colors of buttonColors.slice(1)) expect(colors).toEqual(buttonColors[0]);
   await expect(backup.locator("input, select")).toHaveCount(0);
   await expect(backup.getByRole("status")).toHaveText("当前收藏库尚无成功备份记录。");
   await expect(backup).not.toContainText("自动备份");

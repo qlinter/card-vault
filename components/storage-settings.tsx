@@ -22,6 +22,8 @@ type OrphanFile = DataHealth["orphanFiles"][number];
 const orphanTypeLabels: Record<string, string> = {
   cardImage: "卡牌图片",
   queueSource: "待处理源图",
+  queueImage: "队列图片",
+  draftImage: "草稿图片",
   shareCover: "分享封面",
   shareBackground: "分享背景"
 };
@@ -49,6 +51,8 @@ function StudioHealth({ studio }: { studio: NonNullable<DataHealth["studio"]> })
         <span key={label}> · <UiText text={label} /> {cards.length}</span>
       ))}
       {" · "}<UiText text="历史图片" /> {studio.historical.length}
+      {studio.historicalPreviews?.length > 0 && <> · <UiText text="失效预览" /> {studio.historicalPreviews.length}</>}
+      {studio.historicalCrops?.length > 0 && <> · <UiText text="历史校准文件" /> {studio.historicalCrops.length}</>}
     </summary>
     {groups.map(({ label, cards }) => cards.map((card,index) => (
       <p key={label+card.id+index}>
@@ -56,15 +60,20 @@ function StudioHealth({ studio }: { studio: NonNullable<DataHealth["studio"]> })
       </p>
     )))}
     <HistoricalStudioImages names={studio.historical} />
+    <HistoricalStudioImages names={studio.historicalPreviews ?? []} preview />
+    {studio.historicalCrops?.map(file => <p className="settings-path" key={file}><UiText text="历史校准文件" /> · {file}</p>)}
   </details>;
 }
 
-function HistoricalStudioImages({ names }: { names: string[] }) {
+function HistoricalStudioImages({ names, preview = false }: { names: string[]; preview?: boolean }) {
   const [selected, setSelected] = useState<number | null>(null);
-  const images = names.map(name => ({ id: name, path: studioPreviewUrl(name) }));
+  const images = names.map(name => ({
+    id: name,
+    path: preview ? studioPreviewUrl(name.slice(0, -".preview".length), { candidate: "" }) : studioPreviewUrl(name)
+  }));
   return <>
     {images.map(({ id, path }, index) => <p className="settings-path" key={id}>
-      <UiText text="历史图片" /> · <a href={path} aria-haspopup="dialog" onClick={event => {
+      <UiText text={preview ? "失效预览" : "历史图片"} /> · <a href={path} aria-haspopup="dialog" onClick={event => {
         event.preventDefault();
         setSelected(index);
       }}>{id}</a>
@@ -76,14 +85,28 @@ function HistoricalStudioImages({ names }: { names: string[] }) {
   </>;
 }
 
+function MediaIssues({ health }: { health: DataHealth }) {
+  const groups = [
+    { label: "文件缺失", files: health.missingFiles },
+    { label: "图片损坏", files: health.damagedFiles },
+    { label: "路径无效", files: health.invalidFiles }
+  ];
+  return groups.map(({ label, files }) => files?.length ? <details key={label}>
+    <summary><UiText text={label} /> · {files.length}</summary>
+    {files.map((file, i) => <p key={i} className="settings-path">
+      <UiText text={orphanTypeLabel(file)} /> · {file.cardId ? <a href={"/cards/" + encodeURIComponent(file.cardId) + "/edit"}>{file.path}</a> : file.path}
+    </p>)}
+  </details> : null);
+}
+
 export function StorageSettings({ currentPath }: StorageSettingsProps) {
   const { t } = useLanguage();
   const [displayedPath, setDisplayedPath] = useState(currentPath);
-  const [busyAction, setBusyAction] = useState<"storage" | "health" | "cleanup" | null>(null);
+  const [busyAction, setBusyAction] = useState<"storage" | "health" | "fullHealth" | "cleanup" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [health, setHealth] = useState<DataHealth | null>(null);
   const [revealingPath, setRevealingPath] = useState<string | null>(null);
-  const { progress, setProgress, activeStorageOperation } = useDesktopStorageProgress(["migrate", "health", "cleanup"]);
+  const { progress, setProgress, activeStorageOperation } = useDesktopStorageProgress(["migrate", "health", "fullHealth", "cleanup"]);
 
   useEffect(() => {
     setDisplayedPath(currentPath);
@@ -120,18 +143,22 @@ export function StorageSettings({ currentPath }: StorageSettingsProps) {
     }
   }
 
-  async function handleHealthCheck() {
+  async function handleHealthCheck(full = false) {
     const api = desktopApi();
     if (!api) {
       setMessage("当前运行环境不支持数据健康检查。");
       return;
     }
 
-    setBusyAction("health");
+    setBusyAction(full ? "fullHealth" : "health");
     setProgress({ percent: 0, message: "正在准备健康检查..." });
     setMessage(null);
     try {
-      const result = await api.checkDataHealth();
+      const result = full ? await api.checkAllMedia() : await api.checkDataHealth();
+      if ("cancelled" in result) {
+        setMessage("已取消检查。");
+        return;
+      }
       setHealth(result);
       setMessage(result.ok ? "数据健康检查通过。" : "数据健康检查发现问题，请查看下方结果。");
     } catch (error) {
@@ -196,7 +223,7 @@ export function StorageSettings({ currentPath }: StorageSettingsProps) {
           <button type="button" className="btn btn-secondary" onClick={handleChooseDirectory} disabled={busy}>
             {busyAction === "storage" ? <UiText text={"处理中..."} /> : <UiText text={"更改存储路径"} />}
           </button>
-          <button type="button" className="btn btn-secondary" onClick={handleHealthCheck} disabled={busy}>
+          <button type="button" className="btn btn-secondary" onClick={() => handleHealthCheck()} disabled={busy}>
             {busyAction === "health" ? <UiText text={"检查中..."} /> : <UiText text={"检查数据健康"} />}
           </button>
         </div>
@@ -210,8 +237,13 @@ export function StorageSettings({ currentPath }: StorageSettingsProps) {
           <strong>{health.ok ? <UiText text={"数据状态正常"} /> : <UiText text={"数据需要处理"} />}</strong>
           <p><UiText text="数据库：{0}；卡牌 {1} 张；图片记录 {2} 条；待处理项目 {3} 个；分享集 {4} 个。" values={[health.integrity, health.counts.cards, health.counts.images, health.counts.queueItems, health.counts.shares]} /></p>
           <p><UiText text="缺失文件 {0} 个；未被数据库引用的文件 {1} 个。" values={[health.missingFiles.length, health.orphanFiles.length]} /></p>
+          <MediaIssues health={health} />
           {health.studio && <StudioHealth studio={health.studio} />}
-          {health.issues.map((issue) => <p key={issue}>{issue}</p>)}
+          {health.issues.map((issue, i) => <p key={i}><UiText text={issue} /></p>)}
+          {health.decoded !== undefined && <p><UiText text="已检查图片解码 · {0} 个文件" values={[health.decoded]} /></p>}
+          {busyAction === "fullHealth"
+            ? <button type="button" className="btn btn-secondary" onClick={() => void desktopApi()?.cancelInspection()}><UiText text="取消检查" /></button>
+            : <button type="button" className="btn btn-secondary" disabled={busy || health.integrity !== "ok"} onClick={() => handleHealthCheck(true)}><UiText text="完整检查图片" /></button>}
           {health.orphanFiles.length > 0 ? (
             <div className="orphan-cleanup-panel">
               <details>
@@ -234,7 +266,7 @@ export function StorageSettings({ currentPath }: StorageSettingsProps) {
                   ))}
                 </ul>
               </details>
-              <button type="button" className="btn btn-secondary" onClick={handleCleanup} disabled={busy}>
+              <button type="button" className="btn btn-secondary" onClick={handleCleanup} disabled={busy || !health.ok}>
                 {busyAction === "cleanup" ? <UiText text={"清理中..."} /> : <UiText text={"清理 {0} 个未引用文件"} values={[health.orphanFiles.length]} />}
               </button>
             </div>

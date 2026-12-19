@@ -4,6 +4,7 @@ import { UiText } from "@/components/ui-text";
 import { useEffect, useRef, useState } from "react";
 import { HistoryCurrencySelect, ValuationSourceSelect } from "@/components/financial-history-selects";
 import { useLanguage } from "./language-provider";
+import { parseMoneyToMinor } from "@/lib/financial-history";
 import { defaultInitialQuantityForStatus } from "@/lib/card-quantity";
 
 type InvestmentInputsProps = {
@@ -18,18 +19,13 @@ type InvestmentInputsProps = {
   valuationSource: string;
 };
 
-function parseMoney(value: string): number {
-  const normalized = value.replace(/[¥￥,\s]/g, "");
-  const parsed = Number.parseFloat(normalized);
-  return Number.isFinite(parsed) ? parsed : 0;
-}
-
-function formatMoneyInput(value: number): string {
-  if (!Number.isFinite(value) || value === 0) {
+function totalCost(price: string, fee: string): string {
+  try {
+    const minor = parseMoneyToMinor(price.trim() || "0") + parseMoneyToMinor(fee.trim() || "0");
+    return minor === 0n ? "" : `${minor / 100n}.${String(minor % 100n).padStart(2, "0")}`.replace(/\.?0+$/, "");
+  } catch {
     return "";
   }
-
-  return `${Math.round(value * 100) / 100}`;
 }
 
 export function InvestmentInputs({
@@ -53,7 +49,7 @@ export function InvestmentInputs({
   const previousCollectionStatusRef = useRef(collectionStatus);
   const [purchasePriceValue, setPurchasePriceValue] = useState(purchasePrice);
   const [gradingFeeValue, setGradingFeeValue] = useState(gradingFee);
-  const totalCostValue = formatMoneyInput((gift ? 0 : parseMoney(purchasePriceValue)) + parseMoney(gradingFeeValue));
+  const totalCostValue = totalCost(gift ? "" : purchasePriceValue, gradingFeeValue);
 
   useEffect(() => {
     const form = quantityInputRef.current?.form;

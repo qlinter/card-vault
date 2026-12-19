@@ -4,7 +4,11 @@ const path = require("node:path");
 const { writeJsonAtomic } = require("../../lib/atomic-json");
 
 function loadJson(filePath) {
-  try { return JSON.parse(fs.readFileSync(filePath, "utf8")); } catch { return {}; }
+  try { return JSON.parse(fs.readFileSync(filePath, "utf8")); }
+  catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
 }
 
 function saveJson(filePath, value) {

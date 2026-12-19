@@ -51,7 +51,7 @@ export function CardStudioPanel({ id, front, frontChanged }: Props) {
       <h3>{en ? "AI studio image" : "AI 展馆图"}</h3>
       {status && <div className="studio-panel-tools">
         {!status.candidate && <>
-          <button type="button" className="btn btn-secondary" disabled={blocked || !status.hasKey} onClick={() => act(status.ready ? "redo" : undefined)}>
+          <button type="button" className="btn btn-secondary" disabled={blocked || !status.hasKey} onClick={() => act(status.ready || status.damaged ? "redo" : undefined)}>
           {status.generating ? (status.paused ? (en ? "Paused" : "已暂停") : status.state==="running" ? (en?"Generating…":"生成中…") : (en?"Queued":"排队中")) : status.ready ? (en ? "Regenerate" : "重新生成") : (en ? "Generate" : "生成展馆图")}</button>
           <input ref={filePicker} hidden type="file" accept="image/jpeg,image/png,image/webp" onChange={event => {
             const file = event.currentTarget.files?.[0];
@@ -69,6 +69,7 @@ export function CardStudioPanel({ id, front, frontChanged }: Props) {
       : frontChanged ? <small>{en?"Save the new front first.":"请先保存首图更改。"}</small>
       : status?.paused ? <small><a href="/settings?section=ai#studio-photos">{en?"View jobs":"查看生成任务"}</a></small>
       : status && !status.hasKey && !status.candidate && <small className="studio-key-link"><a href="/settings?section=ai#ai-settings">{en?"Configure image service":"配置生图密钥"}</a></small>}
+    {status?.damaged && <small role="alert">{en ? "Damaged studio image. Upload a replacement or regenerate." : "展馆图已损坏，请上传新图或重新生成。"}</small>}
     {!blocked && status?.failure && !error && <small role="alert">{studioReason(status.failure,en)}</small>}
     {reason === "moderation_blocked" && !status?.candidate && (stage || categories.length > 0) &&
       <details><summary>{en ? "Review details" : "审核详情"}</summary>

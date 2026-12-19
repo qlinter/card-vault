@@ -19,9 +19,9 @@ export function BackupSettings() {
   const [backupPath, setBackupPath] = useState("正在读取...");
   const [lastBackup, setLastBackup] = useState<Awaited<ReturnType<NonNullable<Window["cardVaultDesktop"]>["getBackupSettings"]>>["lastBackup"]>(null);
   const [settingsLoaded, setSettingsLoaded] = useState(false);
-  const [busyAction, setBusyAction] = useState<"choose" | "backup" | "restore" | null>(null);
+  const [busyAction, setBusyAction] = useState<"choose" | "backup" | "verify" | "restore" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const { progress, setProgress, activeStorageOperation } = useDesktopStorageProgress(["backup", "restore"]);
+  const { progress, setProgress, activeStorageOperation } = useDesktopStorageProgress(["backup", "verifyBackup", "restore"]);
 
   useEffect(() => {
     let mounted = true;
@@ -97,6 +97,29 @@ export function BackupSettings() {
     }
   }
 
+  async function handleVerify(choose: boolean) {
+    const api = desktopApi();
+    if (!api) return;
+    setBusyAction("verify");
+    setMessage(null);
+    try {
+      const result = await api.verifyBackup(choose);
+      if (result.cancelled) {
+        setMessage("已取消检查。");
+        return;
+      }
+      setLastBackup((await api.getBackupSettings()).lastBackup);
+      const files = result.health?.damagedFiles?.slice(0, 3).map(file => file.path) ?? [];
+      setMessage([t(result.verified ? "备份复检通过" : "备份复检未通过"), result.sourcePath,
+        result.problem && t(result.problem), ...files].filter(Boolean).join(" · "));
+    } catch (error) {
+      setMessage(t("备份复检未通过") + " · " + errorMessage(error, t("请稍后重试。")));
+    } finally {
+      setProgress(null);
+      setBusyAction(null);
+    }
+  }
+
   async function handleRestore() {
     const api = desktopApi();
     if (!api) {
@@ -135,6 +158,9 @@ export function BackupSettings() {
           <button type="button" className="btn btn-secondary" onClick={handleBackup} disabled={busy}>
             {busyAction === "backup" ? <UiText text={"备份中..."} /> : <UiText text={"一键备份"} />}
           </button>
+          {settingsLoaded && <button type="button" className="btn btn-secondary" onClick={() => handleVerify(true)} disabled={busy}>
+            <UiText text="选择备份复检" />
+          </button>}
           <button type="button" className="btn btn-secondary" onClick={handleRestore} disabled={busy}>
             {busyAction === "restore" ? <UiText text={"恢复中..."} /> : <UiText text={"备份恢复"} />}
           </button>
@@ -145,8 +171,14 @@ export function BackupSettings() {
       </p>
       {lastBackup ? <p className="muted" role="status">
           <UiText text="最近成功备份：{0}，{1}MB，{2} 张图片。" values={[new Date(lastBackup.createdAt).toLocaleString(), (lastBackup.bytes / 1024 / 1024).toFixed(1), lastBackup.imageCount]} />
-          {!lastBackup.available ? <UiText text="备份文件当前不可用，请检查路径或重新备份。" /> : Date.now() - new Date(lastBackup.createdAt).getTime() > 7 * 86400000 ? <UiText text="距上次备份已超过 7 天，建议重新备份。" /> : <UiText text="创建时已完成完整性校验。" />}
+          {lastBackup.checkedAt ? <UiText text={lastBackup.verified ? "最近复检通过 · {0}" : "最近复检未通过 · {0}"} values={[new Date(lastBackup.checkedAt).toLocaleString()]} />
+            : lastBackup.available && <UiText text="创建时已完成完整性校验。" />}
+          {!lastBackup.available && <> <UiText text="备份文件当前不可用，请检查路径或重新备份。" /></>}
+          {Date.now() - new Date(lastBackup.createdAt).getTime() > 7 * 86400000 && <UiText text="距上次备份已超过 7 天，建议重新备份。" />}
       </p> : settingsLoaded ? <p className="muted" role="status"><UiText text="当前收藏库尚无成功备份记录。" /></p> : null}
+      {busyAction === "verify"
+        ? <button type="button" className="btn btn-secondary" onClick={() => void desktopApi()?.cancelInspection()}><UiText text="取消检查" /></button>
+        : lastBackup && <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => handleVerify(false)}><UiText text="复检此备份" /></button>}
       <OperationProgress progress={progress} />
       {message ? <p className="muted backup-message"><UiText text={message} /></p> : null}
     </SettingsSubsection>

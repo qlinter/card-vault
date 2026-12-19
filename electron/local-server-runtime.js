@@ -143,6 +143,7 @@ function createLocalServerRuntime({ app, rootDir, storage, aiConfig, logger, res
   async function ensurePreparedBuild() {
     if (isPreparedBuildCurrent()) { logger.appendLog("desktop.log", "Existing build found."); return; }
     logger.appendLog("desktop.log", "Build missing or stale; preparing local app build.");
+    storage.ensureDataLayout(storage.getDataDir());
     await runNodeCommand(prepareLocalScriptPath, [], "prepare.log");
   }
 
@@ -150,10 +151,6 @@ function createLocalServerRuntime({ app, rootDir, storage, aiConfig, logger, res
     logger.appendLog("desktop.log", "Starting local Next server.");
     const dataDir = storage.getDataDir();
     storage.ensureDataLayout(dataDir);
-    fs.mkdirSync(dataDir, { recursive: true });
-    fs.mkdirSync(storage.getUploadsDir(), { recursive: true });
-    fs.mkdirSync(storage.getShareCoversDir(), { recursive: true });
-    fs.mkdirSync(storage.getShareBackgroundsDir(), { recursive: true });
     await runNodeCommand(initDbScriptPath, [], "prepare.log");
     const dbPath = storage.getDbPath();
     for (let attempt = 0; attempt < 3; attempt++) {

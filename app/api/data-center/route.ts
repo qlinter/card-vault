@@ -1,3 +1,4 @@
+import { readRequestText } from "@/lib/request-body";
 import { NextRequest, NextResponse } from "next/server";
 import { applyJob, getJob, previewImport, readImportFile, repreviewJob } from "@/lib/data-center";
 import { exportCards } from "@/lib/card-data-export";
@@ -37,8 +38,7 @@ export async function POST(request: NextRequest) {
   let lock: string | undefined;
   try {
     if (request.headers.get("content-type")?.includes("application/x-www-form-urlencoded")) {
-      const text = await request.text();
-      if (text.length > 2 * 1024 * 1024) throw new Error("请求超过大小限制。");
+      const text = await readRequestText(request, 2 * 1024 * 1024);
       const form = new URLSearchParams(text);
       if (form.get("action") !== "export") throw new Error("操作无效。");
       return await exportResponse(Object.fromEntries(form), form.get("format") ?? "", form.get("publicOnly") === "true", form.get("ids"), request.signal);
@@ -49,8 +49,11 @@ export async function POST(request: NextRequest) {
       if (!(file instanceof File)) throw new Error("请选择文件。");
       return NextResponse.json(await readImportFile(file));
     }
-    const text = await request.text();
-    if (text.length > 15 * 1024 * 1024) throw new Error("请求超过大小限制。");
+    // Retain the character limit for multilingual imports. One UTF-16 code unit
+    // needs at most three UTF-8 bytes.
+    const maxCharacters = 15 * 1024 * 1024;
+    const text = await readRequestText(request, 3 * maxCharacters);
+    if (text.length > maxCharacters) throw new Error("请求超过大小限制。");
     const body = JSON.parse(text);
     if (body.action === "preview") return NextResponse.json(await previewImport(body.headers, body.rows, body.mapping, body.policy));
     if (body.action === "repreview" && typeof body.id === "string") return NextResponse.json(await repreviewJob(body.id));

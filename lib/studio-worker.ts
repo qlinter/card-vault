@@ -1,6 +1,8 @@
 import "server-only";
 import { existsSync } from "node:fs";
-import { mkdir, rename, writeFile } from "node:fs/promises";
+import { finishStudioCheck, generatedOrigin, readOrigin, recordOrigin } from "./studio-origin";
+import { studioAssetVersion } from "./studio-integrity.js";
+import { mkdir, rename, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { prisma } from "./prisma";
 import { getStudioAiSettings } from "./ai-settings";
@@ -37,7 +39,7 @@ export function cancelWaitingJob(token: string) {
   return removed;
 }
 
-export async function manageStudioJobs(action:"missing"|"selected"|"pause"|"resume"|"clear", expectedRevision?:string, ids?:unknown) {
+export async function manageStudioJobs(action:"missing"|"selected"|"pause"|"resume"|"clear", expectedRevision?:string, ids?:unknown, requireConfidentFront=false) {
   if (action==="missing" || action==="selected") {
     const settings=getStudioAiSettings();
     if (!settings.apiKey) throw new Error("请先在设置中保存生图密钥。");
@@ -45,7 +47,12 @@ export async function manageStudioJobs(action:"missing"|"selected"|"pause"|"resu
     if (revision!==expectedRevision) return false;
     const selected = action==="selected" ? selectedPendingIds(pending, ids) : pending;
     if (!selected?.length) return false;
-    changeJobs(studioQueueFile(),queue=>addJobs(queue,selected.map(id=>newJob(id,versions.get(id)!,false,settings))));
+    const jobs = selected.map(id => {
+      const job = newJob(id, versions.get(id)!, false, settings);
+      if (requireConfidentFront) job.requireConfidentFront = true;
+      return job;
+    });
+    changeJobs(studioQueueFile(), queue => addJobs(queue, jobs));
   } else changeJobs(studioQueueFile(),queue=>{
     if (action==="clear") queue.jobs=queue.jobs.filter(job=>job.state!=="waiting");
     else queue.paused=action==="pause";
@@ -57,8 +64,18 @@ async function recoverCheckedImage(file:string) {
   const checking=file+".checking";
   if (existsSync(checking) && !existsSync(file+".preview")) {
     await writeFile(file+".error","uncertain unavailable");
-    await rename(checking,file+".preview");
+    await finishStudioCheck(checking,file+".preview");
   }
+}
+
+async function bindPreview(job: StudioJob, file: string) {
+  const origin = await readOrigin(file+".preview");
+  if (origin && (origin.kind !== "ai" || origin.token !== job.token)) return;
+  const candidate = studioAssetVersion(file, await stat(file+".preview"));
+  changeJobs(studioQueueFile(), queue => {
+    const running = queue.jobs.find(item => item.token === job.token && item.state === "running");
+    if (running) running.candidate = candidate;
+  });
 }
 
 async function recoverJob(job:StudioJob):Promise<StudioJob["state"]> {
@@ -66,7 +83,7 @@ async function recoverJob(job:StudioJob):Promise<StudioJob["state"]> {
   if (!file || path.basename(file)!==job.version) return "failed";
   await removeStudioFile(file+".lock");
   await recoverCheckedImage(file);
-  if (existsSync(file+".preview")) return "review";
+  if (existsSync(file+".preview")) { await bindPreview(job,file); return "review"; }
   if (!job.redo && existsSync(file)) return "done";
   await writeFile(file+".error","interrupted",{flag:"wx"}).catch(()=>{});
   return "failed";
@@ -84,6 +101,7 @@ async function generate(job:StudioJob):Promise<Outcome> {
   try {
     if (existsSync(file+".checking")) {
       await recoverCheckedImage(file);
+      await bindPreview(job,file);
       return {state:"review",reason:"uncertain unavailable"};
     }
     if (existsSync(file+".preview")) return {state:"review"};
@@ -96,6 +114,10 @@ async function generate(job:StudioJob):Promise<Outcome> {
     const image=card.images[0];
     if (!/^\/media\/[\w.-]+\.(?:webp|jpe?g|png)$/i.test(image.path)) throw new Error("studio-subject");
     const {front,subject,evidence,confident,label}=await prepareStudioFront(path.join(getUploadsDir(),path.basename(image.path)),image.rotation,settings);
+    if (job.requireConfidentFront && !confident) {
+      await writeFile(file + ".error", "front-uncertain");
+      return { state: "failed", reason: "front-uncertain" };
+    }
     const refs=await studioReferenceImages(path.join(process.cwd(),"public","studio-style"),settings,front,subject);
     const edit=singleCardStudioEdit(front,refs,settings,subject);
     if (await fileForCard(job.id)!==file) return stale;
@@ -111,6 +133,7 @@ async function generate(job:StudioJob):Promise<Outcome> {
     const checking=file+".checking";
     await writeFile(temp,png,{flush:true});
     await rename(temp,checking);
+    await recordOrigin(checking,generatedOrigin(job));
     const verdict=await verifyStudioImage(evidence,png,settings,edit.stand,{graded:subject.packaging==="graded",label})
       .catch(error=>error instanceof StudioServiceError ? error.reason : "uncertain unavailable");
     const warning=verdict ?? (confident ? null : "uncertain subject");
@@ -120,12 +143,13 @@ async function generate(job:StudioJob):Promise<Outcome> {
     }
     const preview=job.redo || Boolean(warning) || existsSync(file);
     const destination=preview ? file+".preview" : file;
-    await rename(checking,destination);
+    await finishStudioCheck(checking,destination);
     if (await fileForCard(job.id)!==file) {
       await removeStudioFile(destination);
       return stale;
     }
-    if (!preview) {
+    if (preview) await bindPreview(job,file);
+    else {
       await removeStudioFile(file+".crop.json");
       await removeStudioFile(path.join(getThumbnailsDir(),"studio",job.version+".webp"));
     }

@@ -5,17 +5,34 @@ const { dateFolderName, uniqueBackupTarget } = require("./backup");
 const { isSubPath, pathsEqual } = require("./file-utils");
 const { inspectDataFolder } = require("./health");
 const { mapProgress, reportProgress } = require("./progress");
-const { verifyBackupManifest, writeBackupManifest, databaseCounts } = require("./backup-manifest");
+const { readBackupManifest, verifyBackupManifest, writeBackupManifest, databaseCounts } = require("./backup-manifest");
 const { journalPath, saveRestoreJournal, clearRestoreJournal, recoverInterruptedRestore, moveEntries } = require("./restore-journal");
 const { directoryBytes, ensureFreeSpace } = require("./free-space");
 
-function resolveRestoreSourcePath(selectedPath) {
-  if (typeof selectedPath !== "string" || selectedPath.trim() === "") return null;
-  const selectedDir = path.resolve(selectedPath);
-  if (fs.existsSync(path.join(selectedDir, "dev.db"))) return selectedDir;
+function backupChoices(selectedPath) {
+  if (typeof selectedPath !== "string" || !selectedPath.trim()) return [];
+  const folder = path.resolve(selectedPath);
+  if (fs.existsSync(path.join(folder, "dev.db"))) return [{ path: folder }];
   let entries;
-  try { entries = fs.readdirSync(selectedDir, { withFileTypes: true }); } catch { return null; }
-  return entries.filter((entry) => entry.isDirectory() && /^data(?:-\d{6}(?:-\d+)?)?$/.test(entry.name)).map((entry) => path.join(selectedDir, entry.name)).filter((candidate) => fs.existsSync(path.join(candidate, "dev.db"))).map((candidate) => ({ path: candidate, modifiedAt: fs.statSync(candidate).mtimeMs })).sort((left, right) => right.modifiedAt - left.modifiedAt || right.path.localeCompare(left.path))[0]?.path ?? null;
+  try { entries = fs.readdirSync(folder, { withFileTypes: true }); } catch { return []; }
+  const copies = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !/^data(?:-\d{6}(?:-\d+)?)?$/.test(entry.name)) continue;
+    const directory = path.join(folder, entry.name);
+    if (!fs.existsSync(path.join(directory, "dev.db"))) continue;
+    try {
+      const { createdAt, counts } = readBackupManifest(directory);
+      if (!Number.isFinite(Date.parse(createdAt))) continue;
+      copies.push({ path: directory, createdAt, cards: counts?.Card, images: counts?.CardImage });
+    } catch { /* A raw recovery copy has no restorable manifest. */ }
+  }
+  return copies.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.path.localeCompare(a.path, "en", { numeric: true }));
+}
+
+function resolveRestoreSourcePath(selectedPath) {
+  const copies = backupChoices(selectedPath);
+  if (copies.length > 1) throw new Error("此目录有多份备份，请选择要使用的 data 子目录。");
+  return copies[0]?.path ?? null;
 }
 
 function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
@@ -29,7 +46,7 @@ function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
     const verification = verifyBackupManifest(sourceDataDir);
     validateDatabase(path.join(sourceDataDir, "dev.db"));
     const sourceHealth = inspectDataFolder(sourceDataDir, mapProgress(onProgress, 4, 18));
-    if (sourceHealth.integrity !== "ok") throw new Error("所选备份的 SQLite 数据库完整性检查未通过，已取消恢复。");
+    if (!sourceHealth.ok) throw new Error("所选备份未通过健康检查，已取消恢复。" + sourceHealth.issues.join(" "));
     let safetyBackupPath = null;
     if (fs.existsSync(config.getDbPath())) {
       try { safetyBackupPath = backupDataFolder(mapProgress(onProgress, 20, 48)).backupPath; }
@@ -51,10 +68,10 @@ function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
     try {
       fs.cpSync(sourceDataDir, stagingDir, { recursive: true });
       verifyBackupManifest(stagingDir);
-      if (inspectDataFolder(stagingDir, mapProgress(onProgress, 64, 80)).integrity !== "ok") throw new Error("备份复制到临时目录后完整性检查失败。");
+      if (!inspectDataFolder(stagingDir, mapProgress(onProgress, 64, 80)).ok) throw new Error("备份复制到临时目录后完整性检查失败。");
       reportProgress(onProgress, 81, "正在验证恢复数据的数据库结构...");
       schema = initializeDatabase(path.join(stagingDir, "dev.db"));
-      if (inspectDataFolder(stagingDir, mapProgress(onProgress, 82, 86)).integrity !== "ok") throw new Error("备份数据库结构验证后的完整性检查失败。");
+      if (!inspectDataFolder(stagingDir, mapProgress(onProgress, 82, 86)).ok) throw new Error("备份数据库结构验证后的完整性检查失败。");
       // A backup may contain requests already billed since it was made.
       const queuePath = path.join(stagingDir,"studio-queue.json");
       if (fs.existsSync(queuePath)) {
@@ -86,7 +103,7 @@ function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
         journal = saveRestoreJournal(targetDataDir, journal, "switched");
         ensureDataLayout(targetDataDir, { recover: false });
         restoredHealth = inspectDataFolder(targetDataDir, mapProgress(onProgress, 92, 99));
-        if (restoredHealth.integrity !== "ok") throw new Error("恢复后的数据库校验失败，正在还原原数据。");
+        if (!restoredHealth.ok) throw new Error("恢复后的数据库校验失败，正在还原原数据。");
         saveRestoreJournal(targetDataDir, journal, "verified");
       } catch (error) {
         if (!journal.moveEntries && fs.existsSync(rollbackDir)) {
@@ -121,4 +138,4 @@ function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
   return { restoreDataFolder };
 }
 
-module.exports = { createRestoreService, resolveRestoreSourcePath };
+module.exports = { createRestoreService, resolveRestoreSourcePath, backupChoices };

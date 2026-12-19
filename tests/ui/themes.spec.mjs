@@ -21,6 +21,10 @@ for (const [id, name] of themes) {
     const fontBefore = await page.locator("body").evaluate(element => getComputedStyle(element).fontFamily);
     await page.getByRole("radio", { name: new RegExp(name) }).check();
     await expect(page.locator("html")).toHaveAttribute("data-app-theme", id);
+    const mark = page.locator(".brand .vault-mark");
+    await expect(mark).toHaveAttribute("viewBox", "0 0 30 30");
+    await expect(mark.locator(".vault-c")).toHaveCSS("fill", id === "midnight" ? "rgb(244, 246, 255)" : "rgb(19, 20, 29)");
+    await expect(mark.locator(".vault-v")).toHaveCSS("fill", id === "midnight" ? "rgb(98, 126, 255)" : "rgb(36, 70, 245)");
     const stored = (await context.cookies()).find(cookie => cookie.name === cookieName);
     expect(stored.value).toBe(id);
     expect(stored.expires).toBeGreaterThan(Date.now() / 1000 + 300 * 86400);

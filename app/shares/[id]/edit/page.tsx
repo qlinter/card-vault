@@ -5,7 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { toScalar } from "@/lib/query-params";
 import { resolveSuccessMessage, shareEditSuccessMessages } from "@/lib/feedback-messages";
-import { shareCardCatalogSelect } from "@/lib/share-card-catalog";
+import { loadShareCatalog } from "@/lib/share-catalog-service";
 
 type EditSharePageProps = {
   params: Promise<{ id: string }>;
@@ -23,10 +23,7 @@ export default async function EditSharePage({ params, searchParams }: EditShareP
         items: { orderBy: { sortOrder: "asc" } }
       }
     }),
-    prisma.card.findMany({
-      select: shareCardCatalogSelect,
-      orderBy: [{ playerName: "asc" }, { createdAt: "desc" }]
-    })
+    loadShareCatalog()
   ]);
 
   if (!share) {

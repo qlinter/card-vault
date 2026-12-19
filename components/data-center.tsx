@@ -20,9 +20,24 @@ export function DataCenter({ children, maintenance, embedded = false }: { childr
   const pauseRequested = useRef(false);
   const [paused, setPaused] = useState(false);
   const [stop, setStop] = useState(false);
+  const [outdated, setOutdated] = useState(false);
+  function invalidatePreview() {
+    setError("");
+    setStop(false);
+    setPaused(false);
+    // Keep an existing undo available, but never run a previous mapping or policy.
+    if (job?.counts.applied || job?.counts["undo-failed"]) setOutdated(true);
+    else setJob(null);
+  }
+  function showPreview(result: Job) {
+    setJob(result);
+    setOutdated(false);
+    setPaused(false);
+    setStop(false);
+  }
   async function run(action: () => Promise<void>) { if (busy) return; setBusy(true); setError(""); try { await action(); } catch (error) { setError(error instanceof Error ? error.message : String(error)); } finally { setBusy(false); } }
   async function execute(undo: boolean) {
-    if (!job) return;
+    if (!job || (!undo && outdated)) return;
     pauseRequested.current = false;
     setPaused(false);
     let cursor: number | undefined;
@@ -48,13 +63,14 @@ export function DataCenter({ children, maintenance, embedded = false }: { childr
       <SettingsSubsection id="data-transfer" title={l("导入与导出", "Import & export")}>
         {error ? <p className="note-error" role="alert">{t(error)}</p> : null}
         <section className="management-section transfer-block"><h4>{l("导入", "Import")}</h4>
-          <input aria-label={l("选择文件", "Choose file")} type="file" accept=".csv,.xlsx" disabled={busy} onChange={event => { const file = event.target.files?.[0]; if (file) void run(async () => { const data = new FormData(); data.set("file", file); const result = await request(data); setTable(result); setMapping(guessMapping(result.headers)); setJob(null); }); }} />
-          {table ? <><p>{table.rows.length} {l("行数据", "rows")}</p><div className="mapping-grid import-mapping-grid">{table.headers.map(header => <label key={header}><span title={header}>{header}</span><select title={mapping[header] ? t(importFields[mapping[header] as ImportField]) : l("忽略此列", "Ignore column")} value={mapping[header] ?? ""} onChange={event => setMapping({ ...mapping, [header]: event.target.value as ImportField | "" })}><option value="">{l("忽略此列", "Ignore column")}</option>{Object.entries(importFields).map(([key, label]) => <option key={key} value={key}>{locale === "en" ? t(label) : label}</option>)}</select><small className="muted" title={table.rows[0][table.headers.indexOf(header)]}>{table.rows[0][table.headers.indexOf(header)]}</small></label>)}</div>
-            <div className="import-options"><label><span>{l("重复卡牌", "Duplicate cards")}</span><select value={policy} onChange={event => setPolicy(event.target.value)}><option value="skip">{l("跳过重复", "Skip duplicates")}</option><option value="update">{l("更新档案字段", "Update archive fields")}</option><option value="separate">{l("作为独立实物新增", "Create separate physical cards")}</option></select></label>
-            <button className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => { setJob(await request({ action: "preview", ...table, mapping, policy })); setPaused(false); })}>{l("建立导入预演", "Preview import")}</button></div></> : null}
-          {job ? <ImportJobResults job={job} busy={busy} paused={paused} stop={stop}
+          <input aria-label={l("选择文件", "Choose file")} type="file" accept=".csv,.xlsx" disabled={busy} onChange={event => { const file = event.target.files?.[0]; invalidatePreview(); setTable(null); setMapping({}); if (file) void run(async () => { const data = new FormData(); data.set("file", file); const result = await request(data); setTable(result); setMapping(guessMapping(result.headers)); }); }} />
+          {table ? <><p>{table.rows.length} {l("行数据", "rows")}</p><div className="mapping-grid import-mapping-grid">{table.headers.map(header => <label key={header}><span title={header}>{header}</span><select disabled={busy} title={mapping[header] ? t(importFields[mapping[header] as ImportField]) : l("忽略此列", "Ignore column")} value={mapping[header] ?? ""} onChange={event => { invalidatePreview(); setMapping({ ...mapping, [header]: event.target.value as ImportField | "" }); }}><option value="">{l("忽略此列", "Ignore column")}</option>{Object.entries(importFields).map(([key, label]) => <option key={key} value={key}>{locale === "en" ? t(label) : label}</option>)}</select><small className="muted" title={table.rows[0][table.headers.indexOf(header)]}>{table.rows[0][table.headers.indexOf(header)]}</small></label>)}</div>
+            <div className="import-options"><label><span>{l("重复卡牌", "Duplicate cards")}</span><select disabled={busy} value={policy} onChange={event => { invalidatePreview(); setPolicy(event.target.value); }}><option value="skip">{l("跳过重复", "Skip duplicates")}</option><option value="update">{l("更新档案字段", "Update archive fields")}</option><option value="separate">{l("作为独立实物新增", "Create separate physical cards")}</option></select></label>
+            <button className="btn btn-secondary" disabled={busy} onClick={() => void run(async () => { showPreview(await request({ action: "preview", ...table, mapping, policy })); })}>{l("建立导入预演", "Preview import")}</button></div>
+            {policy === "separate" && Object.values(mapping).includes("id") ? <small className="muted">{l("独立新增将自动生成新 ID，忽略表中 ID。", "Each new card gets a fresh ID. File IDs are ignored.")}</small> : null}</> : null}
+          {job ? <ImportJobResults job={job} outdated={outdated} busy={busy} paused={paused} stop={stop}
             onMore={() => void run(loadMoreRows)}
-            onRepreview={() => void run(async () => { setJob(await request({ action: "repreview", id: job.id })); setPaused(false); })}
+            onRepreview={() => void run(async () => { showPreview(await request({ action: "repreview", id: job.id })); })}
             onApply={() => void run(() => execute(false))} onPause={() => { pauseRequested.current = true; }}
             onUndoRequest={() => setStop(true)} onUndoConfirm={() => void run(() => execute(true))} onUndoCancel={() => setStop(false)} /> : null}
         </section>

@@ -99,6 +99,7 @@ test('setup, privacy gate, refresh, sign-out, account changes and one-use recove
   await expect(page.locator('.settings-footer-bar').getByRole('button', { name: '退出登录', exact: true })).toBeVisible();
   await page.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect(page.locator('.account-lock-cover')).toBeVisible();
+  await expect(page.locator('.account-lock-cover .vault-mark')).toBeVisible();
   await expect(page.locator('.account-lock-cover')).toContainText('连接中断');
   await expect(page.locator('.topbar')).toBeHidden();
   await page.getByRole('button', { name: '返回登录', exact: true }).click();
@@ -238,6 +239,7 @@ test('login follows four app themes, both languages and small screens without ov
       await context.addCookies([{ name: 'card_vault_app_theme', value: theme, url: origin }, { name: 'card_vault_ui_locale', value: locale, url: origin }]);
       await page.goto(origin + '/login');
       await expect(page.getByRole('heading', { name: locale === 'zh' ? '登录' : 'Sign in', exact: true })).toBeVisible();
+      await expect(page.locator('.account-brand .vault-mark')).toHaveAttribute('viewBox', '0 0 24 24');
       const toggle = page.locator('.account-reveal');
       await expect(toggle).toHaveText('');
       await expect(toggle.locator('svg')).toHaveCount(1);
@@ -322,6 +324,7 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
   await expect(other).toHaveURL(origin + '/showcase');
   await expect(page).toHaveURL(origin + '/showcase');
   await expect(other.locator('.guest-mode-label')).toHaveText('访客浏览');
+  await expect(other.locator('.brand .vault-mark')).toBeVisible();
   await expect(other.locator('.showcase-card')).toHaveCount(1);
   await expect(other.getByRole('link', { name: '分享集', exact: true })).toHaveCount(0);
   await expect(other.locator('.guest-topbar').getByRole('link')).toHaveCount(1);

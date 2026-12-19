@@ -1,3 +1,4 @@
+import { CertificateLookup } from "./certificate-lookup";
 import { cardImageOrder } from "./card-image-order.ts";
 import { normalizeCardFormValues } from "@/lib/card-entry-domain";
 import { prisma } from "@/lib/prisma";
@@ -17,10 +18,11 @@ export async function findCardEntryDuplicates(
   const certNumber = values.certNumber.trim();
   if (!playerName && !certNumber) return [];
 
+  const certIds = certNumber ? (await new CertificateLookup().read(prisma))(certNumber).filter(id => id !== excludeId) : [];
   // Exact certificates must not compete with the recent similar-card window.
   const [certificates, recent] = await Promise.all([
-    certNumber ? prisma.card.findMany({
-      where: { certNumber, id: excludeId ? { not: excludeId } : undefined },
+    certIds.length ? prisma.card.findMany({
+      where: { id: { in: certIds.slice(0, 5) } },
       orderBy: [{ createdAt: "desc" }, { id: "asc" }], take: 5,
       include: { images: { take: 1, orderBy: cardImageOrder } }
     }) : Promise.resolve([]),

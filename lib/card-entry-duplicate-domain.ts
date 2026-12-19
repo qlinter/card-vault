@@ -23,9 +23,9 @@ export type CardEntryDuplicateCandidate = {
   imageUrl?: string;
 };
 
-function canonical(value: unknown): string {
+export function canonicalCardField(value: unknown): string {
   return typeof value === "string"
-    ? value.normalize("NFKC").trim().toLocaleLowerCase().replace(/\s+/g, "")
+    ? value.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "")
     : "";
 }
 
@@ -33,18 +33,18 @@ export function scoreCardEntryDuplicate(
   input: CardFormValues,
   card: Partial<Record<keyof CardFormValues, unknown>>
 ): Pick<CardEntryDuplicateCandidate, "level" | "score" | "matches"> | null {
-  const inputPlayer = canonical(input.playerName);
-  const cardPlayer = canonical(card.playerName);
+  const inputPlayer = canonicalCardField(input.playerName);
+  const cardPlayer = canonicalCardField(card.playerName);
   const certMatches = Boolean(
-    canonical(input.certNumber) && canonical(input.certNumber) === canonical(card.certNumber)
+    canonicalCardField(input.certNumber) && canonicalCardField(input.certNumber) === canonicalCardField(card.certNumber)
   );
   if (!certMatches && (!inputPlayer || inputPlayer !== cardPlayer)) return null;
 
   let score = certMatches ? 6 : 3;
   const matches = certMatches ? ["证书号"] : ["卡牌主体"];
   for (const [field, label, weight] of duplicateFields) {
-    const inputValue = canonical(input[field]);
-    if (inputValue && inputValue === canonical(card[field])) {
+    const inputValue = canonicalCardField(input[field]);
+    if (inputValue && inputValue === canonicalCardField(card[field])) {
       score += weight;
       matches.push(label);
     }

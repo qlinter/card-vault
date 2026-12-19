@@ -41,7 +41,7 @@ export function AccountLogin({ status }: { status: AccountStatus }) {
       <LanguageSwitch />
     </div>
     <section className="account-card panel" aria-labelledby="account-heading">
-      <div className="account-brand"><VaultMark />Card Vault</div>
+      <div className="account-brand"><VaultMark size={24} />Card Vault</div>
       <h1 id="account-heading">{english ? (code ? "Recovery code" : setup ? "Create your account" : recover ? "Reset password" : "Sign in") : (code ? "恢复码" : setup ? "创建本地账户" : recover ? "重设密码" : "登录")}</h1>
       {status.state === "unavailable" ? <>
         <p role="alert" className="account-error">{accountErrorMessage(new AccountRequestError("account-unavailable"), english)}</p>

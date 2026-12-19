@@ -6,20 +6,44 @@ import { buildCardFilters } from "./card-helpers";
 import { encodeCsv } from "./tabular-data.js";
 import { formatMinorMoney } from "./financial-history";
 import { bufferedFile, writeStreamingXlsx } from "./streaming-xlsx.js";
+import { cardBatches, cardPages, cardPageSize as pageSize } from "./card-batches";
 import { exportFromSnapshot } from "./export-workspace";
 
 const initialFinancialFields = new Set(["acquisitionMethod", "initialQuantity", "purchasePrice", "purchaseDate", "currentValue", "historyCurrency", "valuationDate", "valuationSource"]);
 const ledgerHeaders = ["cardId", "recordId", "type", "kind", "amount", "currency", "quantity", "date", "source", "amountKnown", "secondaryPayments", "context", "notes", "amountMinor", "transactionId", "provenance", "externalKey", "createdAt", "updatedAt"];
-const pageSize = 250;
+type ExportScope = { where: Prisma.CardWhereInput; ids?: string[] };
 
-async function* cardRows(client: PrismaClient, where: Prisma.CardWhereInput, fields: string[], signal: AbortSignal) {
-  let cursor: string | undefined;
-  for (;;) {
+// A large IN combined with take is split into multiple independently limited
+// queries by Prisma. Resolve the exact intersection once in the read-only snapshot.
+async function exportScope(client: PrismaClient, where: Prisma.CardWhereInput, selected: string[] | undefined, signal: AbortSignal): Promise<ExportScope> {
+  if (!selected) return { where };
+  const ids: string[] = [];
+  for (const batch of cardBatches(selected)) {
     signal.throwIfAborted();
-    const cards = await client.card.findMany({ where: { AND: [where, ...(cursor ? [{ id: { gt: cursor } }] : [])] }, orderBy: { id: "asc" }, take: pageSize });
-    for (const card of cards) yield fields.map(field => String(card[field as keyof Card] ?? ""));
-    if (cards.length < pageSize) return;
-    cursor = cards.at(-1)!.id;
+    const rows = await client.card.findMany({ where: { AND: [where, { id: { in: batch } }] }, select: { id: true } });
+    ids.push(...rows.map(row => row.id));
+  }
+  ids.sort();
+  return { where, ids };
+}
+
+async function* cardRows(client: PrismaClient, { where, ids }: ExportScope, fields: string[], signal: AbortSignal) {
+  const row = (card: Card) => fields.map(field => String(card[field as keyof Card] ?? ""));
+  if (ids) {
+    for (const batch of cardBatches(ids)) {
+      signal.throwIfAborted();
+      const cards = await client.card.findMany({ where: { id: { in: batch } }, orderBy: { id: "asc" } });
+      if (cards.length !== batch.length) throw new Error("导出档案数量不一致，请重试。");
+      for (const card of cards) yield row(card);
+    }
+    return;
+  }
+  const pages = cardPages(page => {
+    signal.throwIfAborted();
+    return client.card.findMany(page);
+  }, where);
+  for await (const cards of pages) {
+    for (const card of cards) yield row(card);
   }
 }
 
@@ -35,7 +59,12 @@ async function* ledgerRecords(client: PrismaClient, where: Prisma.CardWhereInput
     cursor = records.at(-1)!;
   }
 }
-async function* ledgerRows(client: PrismaClient, where: Prisma.CardWhereInput, signal: AbortSignal) {
+async function* ledgerRows(client: PrismaClient, { where, ids }: ExportScope, signal: AbortSignal) {
+  if (!ids) return yield* ledgerBatch(client, where, signal);
+  for (const batch of cardBatches(ids)) yield* ledgerBatch(client, { id: { in: batch } }, signal);
+}
+
+async function* ledgerBatch(client: PrismaClient, where: Prisma.CardWhereInput, signal: AbortSignal) {
   const streams = (["transactions", "expenses", "valuations"] as const).map(type => ledgerRecords(client, where, type, signal));
   const heads = await Promise.all(streams.map(stream => stream.next()));
   try {
@@ -62,7 +91,8 @@ export async function exportCards(query: Parameters<typeof buildCardFilters>[0],
   const result = await exportFromSnapshot(async ({ directory, snapshot, signal }) => {
     const client = new PrismaClient({ datasources: { db: { url: `file:${snapshot.replaceAll("\\", "/")}` } } });
     try {
-      const where: Prisma.CardWhereInput = { AND: [buildCardFilters(query), ...(selectedIds ? [{ id: { in: selectedIds } }] : []), ...(publicOnly ? [{ visibility: "public" }] : [])] };
+      const where: Prisma.CardWhereInput = { AND: [buildCardFilters(query), ...(publicOnly ? [{ visibility: "public" }] : [])] };
+      const scope = await exportScope(client, where, selectedIds, signal);
       const fields = Object.keys(importFields).filter(field => !initialFinancialFields.has(field) && !(publicOnly && field === "notes"));
       let output: string;
       if (format === "csv") {
@@ -70,12 +100,12 @@ export async function exportCards(query: Parameters<typeof buildCardFilters>[0],
         const file = await bufferedFile(output, signal);
         try {
           await file.append(encodeCsv([fields]));
-          for await (const row of cardRows(client, where, fields, signal)) await file.append("\r\n" + encodeCsv([row]).slice(1));
+          for await (const row of cardRows(client, scope, fields, signal)) await file.append("\r\n" + encodeCsv([row]).slice(1));
           await file.close();
         } catch (error) { await file.abort().catch(() => {}); throw error; }
       } else {
-        const sheets: Array<{ name: string; headers: string[]; rows: AsyncIterable<unknown[]> }> = [{ name: "Cards", headers: fields, rows: cardRows(client, where, fields, signal) }];
-        if (!publicOnly) sheets.push({ name: "Financial history", headers: ledgerHeaders, rows: ledgerRows(client, where, signal) });
+        const sheets: Array<{ name: string; headers: string[]; rows: AsyncIterable<unknown[]> }> = [{ name: "Cards", headers: fields, rows: cardRows(client, scope, fields, signal) }];
+        if (!publicOnly) sheets.push({ name: "Financial history", headers: ledgerHeaders, rows: ledgerRows(client, scope, signal) });
         output = await writeStreamingXlsx(directory, sheets, signal);
       }
       return output;

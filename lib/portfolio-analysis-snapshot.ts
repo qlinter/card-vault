@@ -1,3 +1,4 @@
+import { isStaleValuation, valuationAgeDays } from "./financial-business-day.ts";
 import { compareCollectionStatuses } from "./card-domain.ts";
 import { minorMoneyToNumber, normalizeCurrency } from "./financial-history.ts";
 import { portfolioMoneyAmount as moneyAmount, roundPortfolioValue as money } from "./portfolio-number.ts";
@@ -49,7 +50,7 @@ function groupCards(
 }
 
 export function buildPortfolioSnapshot(cards: PortfolioCardRecord[], scope: PortfolioScope = { isFiltered: false, criteria: [] }, asOf = new Date(), options: { allGroups?: boolean; cardFacts?: PortfolioCardFacts } = {}): PortfolioSnapshot {
-  const cardFacts = options.cardFacts ?? createPortfolioCardFacts(cards);
+  const cardFacts = options.cardFacts ?? createPortfolioCardFacts(cards, asOf);
   const activeCards = cards.filter((card) => cardFacts.get(card)!.quantity > 0);
   const summaries = new Map<string, CompleteSummary>();
   const sourceCounts = new Map<string, number>();
@@ -77,9 +78,9 @@ export function buildPortfolioSnapshot(cards: PortfolioCardRecord[], scope: Port
       summary.valuedCardCount += 1;
       valuationCoverageCount += 1;
       latestDates.push(valuation.valuedAt);
-      const ageDays = Math.max(0, (asOf.getTime() - valuation.valuedAt.getTime()) / 86_400_000);
+      const ageDays = valuationAgeDays(valuation.valuedAt, asOf);
       if (ageDays <= 90) freshValuationCount += 1;
-      if (ageDays > 180) staleValuationCount += 1;
+      if (isStaleValuation(valuation.valuedAt, asOf)) staleValuationCount += 1;
       const source = valuation.source.trim() || "未填写";
       sourceCounts.set(source, (sourceCounts.get(source) ?? 0) + 1);
     }

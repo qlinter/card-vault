@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from "node:crypto";
 import { readFile, stat } from "node:fs/promises";
-import type { Stats } from "node:fs";
+import { studioAssetVersion } from "./studio-integrity.js";
+export { studioAssetVersion };
 import path from "node:path";
 import { writeJsonAtomic } from "./atomic-json.js";
 import { lockStudioFile } from "./studio-file-lock.ts";
@@ -13,9 +14,6 @@ export function validCrop(value: unknown): value is Box {
     x + w <= 1.000001 && y + h <= 1.000001;
 }
 
-export function studioAssetVersion(file: string, stats: Stats) {
-  return [path.basename(file), stats.size, stats.mtimeMs, stats.ctimeMs].join(":");
-}
 const digest = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 
 async function readMetadata(file: string) {
@@ -37,7 +35,7 @@ async function readCrop(file: string) {
   return {data, revision};
 }
 
-async function studioDigest(file: string, version: string) {
+export async function studioDigest(file: string, version: string) {
   const cache = path.join(path.dirname(file), "..", "thumbnails", "studio", path.basename(file) + ".digest.json");
   const cached = await readMetadata(cache).catch(() => null);
   if (cached?.data?.version === version && /^[0-9a-f]{64}$/.test(cached.data.digest)) return String(cached.data.digest);

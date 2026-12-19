@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
+const { createStorageManager } = require('../electron/storage');
 const { createLocalServerRuntime } = require('../electron/local-server-runtime');
 const { createDesktopLogger } = require('../electron/desktop-logger');
 test('preparation failures expose complete UTF-8 stderr and the actual log path', async t => {
@@ -34,10 +35,17 @@ test('an interrupted development build is prepared again before the server start
   fs.mkdirSync(scripts);
   fs.writeFileSync(prepare, "require('node:fs').writeFileSync('.next/server/preview-props.json', '{}');");
   const runtime = createLocalServerRuntime({
-    app: { isPackaged: false }, rootDir: root, storage: { getEnv: () => ({}) },
+    app: { isPackaged: false }, rootDir: root, storage: createStorageManager({ appDataRoot: path.join(root, 'profile'), projectRoot: root }),
     aiConfig: { getConfigPath: () => path.join(root, 'ai-config.json'), getRuntimeEnv: () => ({}) },
     logger: createDesktopLogger(path.join(root, 'logs'))
   });
+  const config = path.join(root, 'profile', 'storage-config.json');
+  fs.mkdirSync(path.dirname(config));
+  fs.writeFileSync(config, JSON.stringify({ dataDir: path.join(root,'disconnected') }));
+  await assert.rejects(runtime.ensurePreparedBuild(), /未找到已选收藏库/);
+  assert.equal(fs.existsSync(path.join(root, 'disconnected')), false);
+  assert.equal(fs.existsSync(path.join(root, '.next/server/preview-props.json')), false);
+  fs.unlinkSync(config);
   await runtime.ensurePreparedBuild();
   assert.ok(fs.existsSync(path.join(root, '.next/server/preview-props.json')));
   fs.writeFileSync(prepare, 'process.exitCode = 1;');

@@ -1,6 +1,6 @@
 {
   "name": "card-vault",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "private": true,
   "packageManager": "npm@11.9.0",
   "engines": {
@@ -33,7 +33,7 @@
     "start": "next start",
     "postinstall": "prisma generate",
     "prepare:local": "node scripts/prepare-local.js",
-    "make:icon": "node scripts/make-icon.js",
+    "make:icon": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/make-icon.js",
     "electron": "electron electron/main.js",
     "package:win": "npm run make:icon && node node_modules/electron/install.js && electron-builder --config scripts/electron-builder.config.js --win nsis",
     "release:win": "node scripts/release-win.js",
@@ -52,7 +52,7 @@
     "benchmark:data": "node scripts/benchmark-data-workspace.js",
     "benchmark": "node scripts/test-management-flow.js --benchmark",
     "audit:all": "npm audit --audit-level=high --registry=https://registry.npmjs.org",
-    "test:export": "node scripts/test-streaming-export-flow.js",
+    "test:export": "node scripts/test-streaming-export-flow.js && node scripts/test-large-library.js",
     "benchmark:export": "node scripts/test-streaming-export-flow.js --benchmark",
     "benchmark:portfolio-history": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/benchmark-portfolio-history.mts",
     "benchmark:portfolio-workload": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/benchmark-portfolio-workload.mts",
@@ -95,6 +95,8 @@
     "minimatch@^9": "11.0.12",
     "minimatch@^10": "11.0.12",
     "app-builder-lib": { "tar": "8.1.7" },
+    "semver@7": "7.8.6",
+    "archiver-utils": { "glob": "14.0.6" },
     "node-gyp": { ".": "13.2.0", "tinyglobby": "$tinyglobby" },
     "@typescript-eslint/typescript-estree": { "tinyglobby": "$tinyglobby" },
     "brace-expansion@^5.0.0": "5.0.12",
@@ -151,6 +153,8 @@
       "icon": "build/icon.ico"
     },
     "nsis": {
+      "installerIcon": "build/icon.ico",
+      "uninstallerIcon": "build/icon.ico",
       "artifactName": "card-vault-${version}-setup.${ext}",
       "oneClick": false,
       "allowToChangeInstallationDirectory": true

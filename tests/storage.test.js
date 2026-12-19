@@ -1,3 +1,4 @@
+const storagePng = require("./fixtures/storage-png");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -64,9 +65,9 @@ test("unsupported media layouts are rejected without moving or deleting files", 
 function seedCardVaultData(manager, playerName = "Card Vault Player") {
   manager.ensureDataLayout(manager.getDataDir());
   initializeDatabase(manager.getDbPath());
-  fs.writeFileSync(path.join(manager.getUploadsDir(), "card.jpg"), "card-image");
-  fs.writeFileSync(path.join(manager.getShareCoversDir(), "cover.jpg"), "cover-image");
-  fs.writeFileSync(path.join(manager.getShareBackgroundsDir(), "background.jpg"), "background-image");
+  fs.writeFileSync(path.join(manager.getUploadsDir(), "card.jpg"), storagePng);
+  fs.writeFileSync(path.join(manager.getShareCoversDir(), "cover.jpg"), storagePng);
+  fs.writeFileSync(path.join(manager.getShareBackgroundsDir(), "background.jpg"), storagePng);
 
   const db = new DatabaseSync(manager.getDbPath());
   db.prepare("INSERT INTO Card (id, playerName, cardTitle, sport) VALUES (?, ?, ?, ?)")
@@ -83,7 +84,7 @@ function seedCardVaultData(manager, playerName = "Card Vault Player") {
 test("cleanup preserves newly committed references and retains removed media", (t) => {
   const { manager } = createTestManager(t);
   seedCardVaultData(manager);
-  fs.writeFileSync(path.join(manager.getUploadsDir(), "new.png"), "new image");
+  fs.writeFileSync(path.join(manager.getUploadsDir(), "new.png"), storagePng);
   fs.writeFileSync(path.join(manager.getUploadsDir(), "unused.png"), "retained image");
   let inserted = false;
   const result = manager.cleanOrphanFiles((progress) => {
@@ -285,7 +286,7 @@ test("health checks distinguish drafts from card uploads and share assets with i
     }));
     db.prepare("UPDATE ShareCollection SET backgroundImagePath = '/share-backgrounds/cover.jpg'").run();
   } finally { db.close(); }
-  fs.writeFileSync(path.join(manager.getUploadsDir(), "draft-only.png"), "draft");
+  fs.writeFileSync(path.join(manager.getUploadsDir(), "draft-only.png"), storagePng);
   fs.writeFileSync(path.join(manager.getUploadsDir(), "cover.jpg"), "unrelated");
   const health = manager.inspectDataFolder();
   assert.deepEqual(health.missingFiles, [
@@ -326,8 +327,8 @@ test("entry queue sources and processed images remain referenced during health c
   const processedPath = path.join(manager.getUploadsDir(), "queue-image.webp");
   const sourcePath = path.join(queueDir, "queue-source.png");
   fs.mkdirSync(queueDir, { recursive: true });
-  fs.writeFileSync(processedPath, "processed");
-  fs.writeFileSync(sourcePath, "source");
+  fs.writeFileSync(processedPath, storagePng);
+  fs.writeFileSync(sourcePath, storagePng);
 
   const db = new DatabaseSync(manager.getDbPath());
   db.prepare("INSERT INTO CardEntryBatch (id, label, pairingMode) VALUES (?, ?, ?)")
@@ -509,7 +510,7 @@ test("backup and restore preserve saved portfolio views and point-in-time snapsh
 
 
 
-test("restore accepts a dated backup folder and selects its latest backup", (t) => {
+test("date folders sort by manifest time and require an explicit choice for multiple copies", (t) => {
   const { root, manager } = createTestManager(t);
   seedCardVaultData(manager, "First Backup");
   manager.chooseBackupDir(path.join(root, "backups"));
@@ -520,14 +521,18 @@ test("restore accepts a dated backup folder and selects its latest backup", (t) 
   currentDb.close();
   const latestBackup = manager.backupDataFolder();
   const now = new Date();
-  fs.utimesSync(firstBackup.backupPath, new Date(now.getTime() - 10_000), new Date(now.getTime() - 10_000));
+  fs.utimesSync(firstBackup.backupPath, new Date(now.getTime() + 10_000), new Date(now.getTime() + 10_000));
   fs.utimesSync(latestBackup.backupPath, now, now);
 
   const changedDb = new DatabaseSync(manager.getDbPath());
   changedDb.prepare("UPDATE Card SET playerName = ? WHERE id = ?").run("Changed After Backup", "card-1");
   changedDb.close();
 
-  const restored = manager.restoreDataFolder(latestBackup.datePath);
+  const choices = require("../electron/storage/restore").backupChoices(latestBackup.datePath);
+  assert.deepEqual(choices.map(item => item.path), [latestBackup.backupPath, firstBackup.backupPath]);
+  assert.equal(choices[0].cards, 1);
+  assert.throws(() => manager.restoreDataFolder(latestBackup.datePath), /多份备份/);
+  const restored = manager.restoreDataFolder(choices[0].path);
   const restoredDb = new DatabaseSync(manager.getDbPath(), { readOnly: true });
   const card = restoredDb.prepare("SELECT playerName FROM Card WHERE id = ?").get("card-1");
   restoredDb.close();
@@ -592,4 +597,104 @@ test("restore preserves a raw safety copy when the current database is corrupted
   assert.ok(restored.safetyBackupPath);
   assert.equal(fs.readFileSync(path.join(restored.safetyBackupPath, "dev.db"), "utf8"), "not-a-sqlite-database");
   assert.equal(restored.health.integrity, "ok");
+});
+
+test("a full check decodes referenced files, does not touch snapshots, and fails on same-size tampering", async t => {
+  const { manager } = createTestManager(t);
+  seedCardVaultData(manager);
+  const { backupPath } = manager.backupDataFolder();
+  const file = path.join(backupPath, "uploads", "card.jpg");
+  const filesBefore = fs.readdirSync(backupPath, {recursive: true});
+  const checked = await manager.verifyBackup();
+  assert.equal(checked.verified, true, checked.problem);
+  assert.equal(checked.health.decoded, 3);
+  assert.equal(manager.getBackupSettings().lastBackup.checkedAt, checked.checkedAt);
+  assert.deepEqual(fs.readdirSync(backupPath, {recursive: true}), filesBefore);
+
+  const changed = Buffer.from(storagePng);
+  changed[changed.indexOf("IDAT") + 6] ^= 255;
+  fs.writeFileSync(file, changed);
+  const failure = await manager.verifyBackup(backupPath);
+  assert.match(failure.problem, /校验失败/);
+  assert.equal(manager.getBackupSettings().lastBackup.verified, false);
+  assert.throws(() => manager.restoreDataFolder(backupPath), /校验失败/);
+  assert.deepEqual(fs.readFileSync(path.join(manager.getUploadsDir(), "card.jpg")), storagePng);
+  // A matching file digest alone cannot prove that the image is decodable.
+  const copy = path.join(path.dirname(backupPath), "data-125000");
+  fs.cpSync(backupPath, copy, {recursive: true});
+  require("../electron/storage/backup-manifest").writeBackupManifest(copy);
+  const content = await manager.verifyBackup(copy);
+  assert.equal(content.verified, false);
+  assert.deepEqual(content.health.damagedFiles, [{type:"cardImage",path:"/media/card.jpg",cardId:"card-1"}]);
+  assert.equal(manager.getBackupSettings().lastBackup.checkedAt, failure.checkedAt, "checking another copy must not change the last backup");
+  fs.unlinkSync(file);
+  assert.equal(manager.getBackupSettings().lastBackup.available, false);
+  fs.writeFileSync(file, storagePng);
+  assert.equal((await manager.verifyBackup()).verified, true);
+});
+
+test("truncated files, invalid paths and missing files prevent misleading backup or migration success", t => {
+  const { root, manager } = createTestManager(t);
+  seedCardVaultData(manager);
+  const source = manager.getDataDir();
+  const image = path.join(manager.getUploadsDir(), "card.jpg");
+  fs.writeFileSync(image, storagePng.subarray(0,7));
+  const health = manager.inspectDataFolder();
+  assert.equal(health.ok, false);
+  assert.equal(health.damagedFiles[0].cardId, "card-1");
+  assert.throws(() => manager.backupDataFolder(), /备份验证失败/);
+  fs.unlinkSync(image);
+  const target = path.join(root, "new-storage");
+  assert.throws(() => manager.migrateTo(target), /缺失/);
+  assert.equal(manager.getDataDir(), source);
+  assert.equal(fs.existsSync(target), false);
+  const db = new DatabaseSync(manager.getDbPath());
+  try { db.exec("UPDATE CardImage SET path='/uploads/card.jpg'"); } finally { db.close(); }
+  assert.throws(() => manager.backupDataFolder(), /路径格式无效/);
+  assert.equal(manager.getBackupSettings().lastBackup, null);
+  const destination = path.join(root, "incomplete-existing-storage");
+  fs.cpSync(source, destination, { recursive:true });
+  assert.throws(() => manager.migrateTo(destination), /路径格式无效/);
+  assert.equal(manager.getDataDir(), source);
+  assert.ok(fs.existsSync(path.join(destination, "dev.db")));
+});
+
+test("an unreadable or removed configuration never opens another library after a move", t => {
+  const {root, appDataRoot, manager} = createTestManager(t);
+  seedCardVaultData(manager);
+  const target = path.join(root, "moved-library");
+  manager.migrateTo(target);
+  const config = path.join(appDataRoot, "storage-config.json");
+  const movedAside = path.join(root, "unplugged-library");
+  fs.renameSync(target, movedAside);
+  assert.throws(() => manager.ensureDataLayout(manager.getDataDir()), /未找到已选收藏库/);
+  assert.equal(fs.existsSync(target), false);
+  fs.renameSync(movedAside, target);
+  for (const contents of ["{", "null", "[]", "{}", '{"dataDir":"relative"}']) {
+    fs.writeFileSync(config, contents);
+    assert.throws(() => manager.getDataDir(), /moved-library/);
+    assert.equal(fs.readFileSync(config, "utf8"), contents);
+  }
+  fs.unlinkSync(config);
+  assert.throws(() => manager.getDataDir(), /moved-library/);
+});
+
+test("cancelled full media checks preserve the previous verification", async t => {
+  const { manager } = createTestManager(t);
+  seedCardVaultData(manager);
+  manager.backupDataFolder();
+  const before = manager.getBackupSettings();
+  const hashing = new AbortController();
+  const progress = [];
+  await assert.rejects(manager.verifyBackup(undefined, step => {
+    progress.push(step.percent);
+    if (step.percent > 0) hashing.abort();
+  }, hashing.signal), { name: "AbortError" });
+  assert.ok(progress.length && progress.at(-1) <= 40);
+  assert.deepEqual(manager.getBackupSettings(), before);
+  const controller = new AbortController();
+  await assert.rejects(manager.verifyBackup(undefined, progress => {
+    if (progress.percent >= 50) controller.abort();
+  }, controller.signal), { name: "AbortError" });
+  assert.deepEqual(manager.getBackupSettings(), before);
 });

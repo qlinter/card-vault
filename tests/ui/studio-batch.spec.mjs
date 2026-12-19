@@ -35,7 +35,19 @@ test("missing images require an explicit selection across pages and stale lists 
   await expect(submit).toBeDisabled();
   await expect(dialog).toContainText("私藏档案 · 酒红");
   await expect(rows).toHaveCount(20);
-  await rows.first().click();
+  const limit = dialog.getByRole("spinbutton", { name: "本次上限" });
+  await limit.fill("2");
+  await dialog.getByRole("button", { name: "选前 · 2" }).click();
+  await expect(dialog.locator(".studio-batch-card input:checked")).toHaveCount(2);
+  await expect(rows.nth(2).locator("input")).toBeDisabled();
+  await dialog.getByRole("button", { name: "取消全选 · 2" }).click();
+  await expect(dialog.locator(".studio-batch-card input:checked")).toHaveCount(0);
+  await dialog.getByRole("button", { name: "选前 · 2" }).click();
+  await limit.fill("1");
+  await expect(submit).toBeDisabled();
+  await expect(dialog.getByRole("alert")).toContainText("至少为 2");
+  await limit.clear();
+  await rows.nth(1).click();
   await dialog.getByRole("button",{name:"下一页"}).click();
   await expect(rows).toHaveCount(3);
   await rows.last().click();
@@ -57,12 +69,14 @@ test("missing images require an explicit selection across pages and stale lists 
   expect(submissions).toEqual([{action:"selected",ids:["id-0","id-22","id-1"],revision:"v0"}]);
   await page.setViewportSize({width:390,height:800});
   await query.fill("#120");
+  await limit.fill("1");
+  await dialog.getByLabel("首图识别不确定时跳过").check();
   await expect(rows).toHaveCount(1);
   await rows.first().click();
   expect(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
   await submit.click();
   await expect(dialog).toHaveCount(0);
-  expect(submissions[1]).toEqual({action:"selected",ids:["id-20"],revision:"v1"});
+  expect(submissions[1]).toEqual({action:"selected",ids:["id-20"],revision:"v1",limit:1,requireConfidentFront:true});
 });
 
 test("review compares fronts and previews in place, keeps settings, skips and protects newer photos", async ({page,request})=>{

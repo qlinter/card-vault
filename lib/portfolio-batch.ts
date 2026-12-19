@@ -69,7 +69,7 @@ export function createPortfolioBatchAccumulator(scope: PortfolioScope, config: F
     if (options.includeDetails === false)
       return;
     incompleteCards.push(...reporting.incompleteCards);
-    qualityCards.push(...buildPortfolioQualityCards(cards.map(card => ({ id: card.id ?? "", playerName: card.playerName, cardTitle: card.cardTitle ?? "", sport: card.sport, imageCount: card.imageCount ?? 0, transactionCount: card.transactions.length, valuations: card.valuations })), asOf));
+    qualityCards.push(...buildPortfolioQualityCards(reporting.cards.map(card => ({ id: card.id ?? "", playerName: card.playerName, cardTitle: card.cardTitle ?? "", sport: card.sport, imageCount: card.imageCount ?? 0, transactionCount: card.transactions.length, valuations: card.valuations })), asOf));
     history.add(reporting.cards);
     const changes = buildPortfolioValuationChanges(reporting.cards, asOf);
     for (const [index, change] of changes.entries())

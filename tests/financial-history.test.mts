@@ -11,6 +11,14 @@ import {
   selectLatestValuation
 } from "../lib/financial-history.ts";
 
+test("money accepts genuine thousands separators and rejects ambiguous grouping before storage", () => {
+  assert.equal(parseMoneyToMinor("¥ 1,234,567.09"), 123456709n);
+  assert.equal(parseMoneyToMinor("92233720368547758.07"), 9223372036854775807n);
+  for (const bad of ["12,50", "1 2", "1,2,3", "1,,234", "12¥34", "¥¥123", "0,100", "1.234,56", "92233720368547758.08"]) {
+    assert.throws(() => parseMoneyToMinor(bad), /金额/, bad);
+  }
+});
+
 test("money values use exact integer minor units", () => {
   assert.equal(parseMoneyToMinor("0"), BigInt(0));
   assert.equal(parseMoneyToMinor(" 1,234.5 "), BigInt(123450));

@@ -1,17 +1,17 @@
 export const currentReleaseNotes = {
-  date: "2026-12-13",
+  date: "2026-12-19",
   highlights: {
     zh: [
-      "收藏页整合筛选和估值，旋转后的卡图保留完整边缘。四套主题同步更新导航、统计和设置。",
-      "在「制图与合影」统一选择经典展馆、私藏档案、纯色画册或 Color Match。经典展馆使用香槟金边一体卡架。",
-      "展馆图按首图保留实物包装，自动核对卡面和评级信息。可勾选卡牌补图、逐张核对预览和导出 JPG。",
-      "可选择 OpenAI 或 MiniMax，独立设置自动生成。生成任务支持暂停、继续和中断检查。"
+      "修复批量导出漏行和独立实物导入覆盖，预演显示金额和币种，统一证书查重。",
+      "修复千张卡库的制图和分享加载问题。合影按需加载，批量补图可限量，人工换图保留原任务。",
+      "备份支持复检，图片可完整检查。同一天有多份备份时可选定恢复来源。",
+      "汇率修改会检查冲突，估值过期提醒统一。桌面与应用内使用同一标志。"
     ],
     en: [
-      "Collection filters and valuations share a compact layout. Rotated cards keep their edges. Navigation, statistics and settings have been refreshed in all four themes.",
-      "Choose Classic, Archive, Album or Color Match for new images. Classic uses a one-piece easel with champagne-gold trim.",
-      "Studio images follow the packaging in the front photo. Choose which missing images to generate, review previews in sequence and export accepted images as JPG.",
-      "Choose OpenAI or MiniMax, turn automatic generation on or off, and pause or resume the queue. Interrupted requests are flagged for review."
+      "Large exports retain selected cards. Separate copies get new IDs. Import previews show prices and currencies and use the same certificate matching as card entry.",
+      "Studio and sharing work with large collections. Group photos load on demand. Set a batch limit and retain job history after manual replacements.",
+      "Verify a backup, check image contents and choose which copy to restore when several were made on the same day.",
+      "Exchange rate edits detect conflicts. Valuation reminders use one rule. The desktop and app share the same logo."
     ]
   }
 };

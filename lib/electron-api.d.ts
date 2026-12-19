@@ -1,6 +1,6 @@
 import type { AiSettingsDraft, PublicAiSettings } from "./ai-settings";
 
-type DesktopMediaFile = { type: string; path: string };
+type DesktopMediaFile = { type: string; path: string; cardId?: string };
 
 type StudioHealthCard = { id: string; title: string };
 
@@ -12,13 +12,16 @@ type DesktopDataHealth = {
   integrity: string;
   counts: { cards: number; images: number; queueItems: number; shares: number; shareCovers: number; shareBackgrounds: number };
   missingFiles: DesktopMediaFile[];
+  damagedFiles: DesktopMediaFile[];
+  invalidFiles: DesktopMediaFile[];
+  decoded?: number;
   orphanFiles: DesktopMediaFile[];
   issues: string[];
-  studio?: { ready: number; missing: StudioHealthCard[]; review: StudioHealthCard[]; damaged: StudioHealthCard[]; failures: StudioHealthCard[]; stale: StudioHealthCard[]; historical: string[] };
+  studio?: { ready: number; missing: StudioHealthCard[]; review: StudioHealthCard[]; damaged: StudioHealthCard[]; failures: StudioHealthCard[]; stale: StudioHealthCard[]; historical: string[]; historicalPreviews: string[]; historicalCrops: string[] };
 };
 
 type DesktopStorageProgress = {
-  operation: "backup" | "restore" | "migrate" | "health" | "cleanup" | "reveal";
+  operation: "verifyBackup" | "fullHealth" | "backup" | "restore" | "migrate" | "health" | "cleanup" | "reveal";
   percent: number;
   message: string;
   done: boolean;
@@ -30,9 +33,12 @@ declare global {
       signOutAccount: () => Promise<void>;
       onAccountLocked: (callback: () => void) => () => void;
       chooseStorageDirectory: () => Promise<{ path: string; changed: boolean; cancelled: boolean }>;
-      getBackupSettings: () => Promise<{ path: string; lastBackup: { path: string; createdAt: string; bytes: number; fileCount: number; imageCount: number; verified: boolean; available: boolean } | null }>;
+      getBackupSettings: () => Promise<{ path: string; lastBackup: { path: string; createdAt: string; bytes: number; fileCount: number; imageCount: number; verified: boolean; checkedAt?: string; available: boolean } | null }>;
       chooseBackupDirectory: () => Promise<{ path: string; cancelled: boolean }>;
       backupDataFolder: () => Promise<{ backupRoot: string; datePath: string; backupPath: string; metadataWarning?: string }>;
+      verifyBackup: (choose?: boolean) => Promise<{ cancelled: true } | { cancelled?: false; verified: boolean; checkedAt: string; sourcePath: string; problem?: string; health?: DesktopDataHealth }>;
+      checkAllMedia: () => Promise<DesktopDataHealth | { cancelled: true }>;
+      cancelInspection: () => Promise<boolean>;
       checkDataHealth: () => Promise<DesktopDataHealth>;
       showOrphanFileInFolder: (file: DesktopMediaFile) => Promise<{ path: string }>;
       cleanOrphanFiles: () => Promise<{

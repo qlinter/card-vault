@@ -52,9 +52,9 @@ export function StudioRecovery({ hasKey, dirty, revision, children }: { hasKey: 
   };
   const feedback=loadFailed ? (en?"Could not load jobs.":"任务读取失败。") : error;
   const pendingReview=new Set(inventory?.previews?.map(card=>card.id));
-  const tracked=new Set(jobs.filter(job=>!job.stale && (job.state==="review" || job.reason?.startsWith("mismatch"))).map(job=>job.id));
+  const tracked=new Set(jobs.filter(job=>!job.stale && job.ownsPreview).map(job=>job.id));
   const previews=filter==="all" || filter==="review" ? (inventory?.previews ?? []).filter(card=>!tracked.has(card.id)) : [];
-  const canReview = (job: Job) => !job.stale && tracked.has(job.id) && pendingReview.has(job.id);
+  const canReview = (job: Job) => !job.stale && job.ownsPreview && pendingReview.has(job.id);
   const visible=ordered.filter(job=>{
     if (filter==="all") return true;
     if (job.stale) return filter==="stale";
@@ -76,6 +76,7 @@ export function StudioRecovery({ hasKey, dirty, revision, children }: { hasKey: 
   }
   return <SettingsSubsection id="studio-photos" title={en?"Image creation and group photos":"制图与合影"} className="studio-recovery" meta={inventory && (
     <div className="studio-recovery-counts">
+      {inventory.damaged?.length > 0 && <a className="studio-review-link" href={edit(inventory.damaged[0].id)}>{en?"Damaged":"损坏"} <strong>{inventory.damaged.length}</strong></a>}
       <span>{en?"Ready":"已生成"} <strong>{inventory.ready}</strong></span>
       <div className="studio-pending-group">
         <span role="status" aria-atomic="true">{en?"Pending":"待生成"} <strong>{inventory.pending.length}</strong></span>

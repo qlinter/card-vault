@@ -10,6 +10,8 @@
 
 所有测试退出后，可运行 `npm run clean:cache` 清理 Next 编译缓存、TypeScript 增量信息、测试报告，以及界面测试自动创建的模拟收藏库和登录状态。`logs/` 混存验收记录、可复用的测试浏览器和原始制图素材，应按用途清理。便携包验收使用独立临时目录，退出测试进程后清除解压副本，保留发行附件和校验报告。收藏、备份、配置及已发布分发文件各自独立存放。
 
+归档依赖 `archiver-utils` 的两条依赖链使用支持 `glob.sync` 的新版 glob。构建工具中的 `@electron/asar` 和旧版 `rimraf` 仍需要回调接口，不能直接对全部 glob 强制替换。升级后分别运行 `npm run audit:prod` 和 `npm run audit:all`。
+
 开发依赖中的 node-gyp 和 TypeScript 项目查找通过 `tools/build-glob` 使用 glob，只提供这两个调用方使用的文件查找方法。桌面构建使用 tar 8，node-gyp 需使用支持流式输入参数的 13.2 或兼容版本。升级这些工具后，用 `npm ci`、`node --test tests/build-glob.test.js tests/build-archive.test.js` 和 `npm run audit:all` 检查文件匹配、归档、解压及依赖审计结果。更新 ExcelJS 的 unzipper 依赖后，运行 `npm run test:management` 和 `npm run test:export`，验证 XLSX 导入、导出及流式读取。
 
 ## 代码职责
@@ -23,13 +25,17 @@
 | `scripts` | 初始化、检查、基准与发布工具 |
 | `tests` | 模块、业务、界面回归，冻结核算对照与截图基线 |
 
+按 ID 扫描卡库用 [cardPages](../lib/card-batches.ts)，已知 ID 集合用 `cardBatches` 分批，分享集按原顺序关联图片用 `orderedCards`。分批仅限制单次查询规模。需要一致性时，在同一事务或快照里读取，跨请求使用 [dataRevision](../lib/prisma.ts) 核对。合影目录首次下发全部 ID、私密状态和可用性，详情按 100 张加载，图片解码在事务外执行。
+
+账户、草稿、导入导出和合影选卡通过 [readRequestText](../lib/request-body.ts) 读取限长文本。没有 Content-Length 的请求也按流累计字节，保留跨块的 UTF-8 字符。文件上传另外校验大小、格式与解码结果。
+
 财务计算统一由 `financial-reporting.ts` 编排，币种和历史投影独立维护。组合统计由 `portfolio-batch.ts` 分批聚合，导航、类型和明细选择各在相应模块；服务缓存受资料修订号与有效期约束。冻结参考实现仅用于测试，不成为运行时依赖。
 
 桌面和命令行从 `lib/storage-paths-core.js` 解析数据路径，Web 层入口为 `lib/storage-paths.ts`。分享编辑只传一份卡牌目录，AI 文案与导出均显式选择公开字段；实时预览与静态导出复用 `toPublicExportCard`。
 
 录入与详情复用 `FinancialRecordFields`，录入与导入的初始财务写入复用 `card-entry-finance-service.ts`。回顾分为页面编排、统计展示、卡牌调整，屏幕和 PNG 共用统计定义。表格、卡图与回顾长图共用导出工作区的并发限制、超时和清理。
 
-导出响应通过 `X-Export-Size` 标记生成文件的字节数。下载测试核对落盘大小和文件内容；如果 HTTP 层也提供 `Content-Length`，同时核对该值。运行脚本白名单由 `release-runtime-files.js` 维护。避免因页面相似而复制整套校验、统计或导出流程。
+导出响应通过 `X-Export-Size` 标记生成文件的字节数。下载测试核对落盘大小和文件内容；如果 HTTP 层也提供 `Content-Length`，同时核对该值。
 
 收藏和统计的筛选字段由 `portfolio-analysis-scope.ts` 定义，首页单独处理排序。展墙和浏览接口使用 `showcase.ts` 的搜索范围与排序，展签字段由 `showcase-presentation.ts` 定义。浏览收藏回顾时按数据库解码后的日期判断期间，翻页游标按实际扫描批次推进。
 
@@ -78,7 +84,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 - 管理界面使用 Arial、Microsoft YaHei 和系统无衬线回退。键位与代码用等宽字体；财务数值使用等宽数字。统计摘要为 20–28px，回顾重点数量为 36px。
 - 常规输入和按钮以 40px 为基准，紧凑控件为 36px，图标工具为 32px。触屏规则保留至少 44px 的目标区域。控件圆角为 8px，面板为 12px。文件输入在 40px 外框内垂直居中。
 - 主操作、次要操作、取消和危险操作使用现有公共按钮角色。多行文字允许控件自然增高。正文、链接、财务状态和按钮文字的对比度目标为 4.5:1。
-- 顶栏、登录和锁屏共用卡牌标志。导航及设置分区图标由 `components/workspace-icon.tsx` 提供，随主题换色，保留可见标签。收藏缩略图完整显示卡边，列表视图限制图片高度。窄窗下优先换行，检查英文长标签以及筛选展开时的宽度。
+- `lib/vault-mark.ts` 为桌面、顶栏、登录和锁屏共用的标志。B+ 竞速连字采用透明背景、无描边，午夜主题在 `app/themes.css` 中切换字色。改动图形或默认配色后，执行 `npm run make:icon` 更新 `build/icon.png` 和 `build/icon.ico`，再用 `npm run make:icon -- --check` 核对。Windows 窗口、安装/卸载程序与浏览器图标使用同一 ICO。导航及设置分区图标由 `components/workspace-icon.tsx` 提供，随主题换色，保留可见标签。收藏缩略图完整显示卡边，列表视图限制图片高度。窄窗下优先换行，检查英文长标签以及筛选展开时的宽度。
 - 收藏单卡以同高的图片和资料面板排版。资料使用标签与值对齐的行，窄窗改为单栏。展馆作品标题使用 Georgia、Times New Roman 和 SimSun；展馆控件沿用管理界面的字号。分享集的成品主题和回顾长图分别由各自的渲染器控制。
 
 <a id="themes"></a>
@@ -102,13 +108,15 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 | `npm run test:security` / `test:card` / `test:share` / `test:showcase` / `test:management` / `test:scout` / `test:export` | 隔离数据与模拟服务下的业务、安全及导出验证 |
 | `npm run test:studio` | 用隔离数据库和模拟服务验证选卡补图、队列恢复、校验时额度不足、异常预览、有限重试和图片版本冲突，不调用在线模型 |
 | `npm run test:ui` | 中英文、主题、窗口尺寸与严格截图比较 |
-| `npx playwright test tests/ui/group-photo.spec.mjs tests/ui/group-photo-ai.spec.mjs` | 复查四种合影构图、四款摄影样式混排、手动较准和模拟展台精修 |
+| `npx playwright test tests/ui/group-photo.spec.mjs tests/ui/group-photo-ai.spec.mjs` | 复查四种合影构图、四款摄影样式混排、手动校准和模拟展台精修 |
 | `npm run test:desktop` / `test:desktop:ai` / `test:desktop:collection` / `test:desktop:account` / `test:proxy:pac` | 桌面启动、AI 删除、回顾／展馆、登录／锁屏／IPC 和真实 PAC 规则 |
 | `npm run test:desktop:launcher` / `test:desktop:runtime` | 隔离启动器及 Electron 沙箱、预加载和页面返回；会重建本地构建 |
 | `npm run check:release` | 完整源码门槛；不生成分发文件 |
 | `npm run audit:all` / `audit:prod` | 向 npm registry 查询全部／生产依赖安全公告 |
 | `npm run benchmark` / `benchmark:dense` / `benchmark:data` / `benchmark:export` | 合成收藏、密集财务与图片、数据工作区、流式导出基准 |
 | `npm run benchmark:portfolio-history` / `benchmark:portfolio-workload` | 与冻结实现对照结果、耗时和内存 |
+
+`npm run test:export` 包含 999、1,000、1,001、2,250 和 10,000 张合成档案的回归，核对导出范围、档案和流水关联以及制图和分享入口。
 
 先完成生产构建再启动界面测试；UI 使用一个工作进程及隔离数据库，避免同时启动两套 UI 测试。使用锁文件对应的 Playwright Chromium；已有浏览器缓存时配置 `PLAYWRIGHT_BROWSERS_PATH`。截图须逐张核对有意变化后再更新，不能用放宽阈值或仅截图代替比较。
 
@@ -120,7 +128,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 ## 文档维护
 
 - 每条现行规则只在[对应指南](./README.md)维护一次。两份 README 保留产品介绍、当前版本、下载与本地启动方式，功能说明直接链接到指南。
-- 每版用一份 `release-vX.Y.Z.md` 说明变化、兼容性和验证范围。发布文件、签名和哈希以该提交的构建清单和 GitHub 发布页为准，测试日志留在本机或 Actions。
+- 在[文档首页](./README.md#current-release)维护当前版本变化、兼容性和验证范围，保留 `current-release` 锚点。发布文件、签名和哈希以该提交的构建清单和 GitHub 发布页为准，测试日志留在本机或 Actions。
 - 开始下一版时，将已发布版本说明并入[发布归档](./history/releases.md)，保留版本锚点，在[双语历史](./history/README.md)追加一行。历史数据保持原样。
 - 同步更新中英文入口、应用内版本信息和文档索引。运行 `npm run check:docs` 和 `npm run check:metadata` 核对链接、锚点、历史覆盖和版本号。
 
@@ -136,7 +144,7 @@ Card Vault 的 Windows 代码签名是可选增强。`npm run release:win` 在�
 
 Electron 版本以锁文件为准。`package:win` 会先准备并校验 Electron 二进制，再执行打包。
 
-安装包、便携包、Git 更新与 GitHub 同步须先由用户明确确认。当前交付状态以[版本说明](README.md#current-release)为准。`npm run check:release` 本身不生成安装文件；完整发布流程由 `npm run release:win` 执行。
+Windows 打包需要可用的 Git 和已认证的 GitHub CLI（`gh`）。本地执行 `npm run check:release` 只做检查，不生成安装文件。
 
 运行脚本白名单由 `scripts/release-runtime-files.js` 统一维护，构建配置与产物检查共用。安装包只包含初始化、存储、缩略图所需的脚本；测试、基准、发布工具、固定测试时钟及源码映射全部排除。业务冒烟脚本从源码侧使用包内 Electron 的 Node 运行时启动，服务与初始化路径明确指向包内应用，避免为测试交付整套开发工具。
 
@@ -206,7 +214,7 @@ npm.cmd run release:win
 2. 本地与 CI 先运行全部依赖审计，达到 high 门槛即停止。审计通过后执行完整测试、编码检查和生产构建。仅打包模式也会先执行审计。
 3. 使用 electron-builder 生成 Windows 安装版。
 4. 签名模式验证安装器和主程序的签名者与 RFC 3161 时间戳；未签名模式验证两者均为 `NotSigned`。
-5. 验证打包文件，运行卡牌、分享、数据管理、流式导出 HTTP 流程及包内健康端点冒烟测试；启动实际桌面，检查安全设置和编辑返回筛选结果。
+5. 检查包内桌面图标与静态 favicon 是否和源 ICO 逐字节一致，运行卡牌、分享、数据管理、流式导出 HTTP 流程及包内健康端点冒烟测试；启动实际桌面，检查安全设置和编辑返回筛选结果。
 6. 生成便携 ZIP 和 SHA-256 校验值，并再次验证 ZIP 内主程序与本次签名模式一致。
 
 `npm run package:win` 只执行基础 electron-builder 打包，适合本机快速检查。对外发布应使用 `npm run release:win`，即使没有证书，也能获得完整门禁、冒烟测试、便携 ZIP 和 SHA-256 清单。

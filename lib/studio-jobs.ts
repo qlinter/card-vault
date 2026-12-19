@@ -10,6 +10,8 @@ export type StudioJob = StudioStyle & Pick<Settings,"provider"|"imageModel"|"sou
   id:string; version:string; redo:boolean; token:string;
   state:"waiting"|"running"|"done"|"review"|"failed";
   reason?: string;
+  candidate?: string;
+  requireConfidentFront?: boolean;
 };
 export type StudioQueue = { paused:boolean; jobs:StudioJob[] };
 function studioRecipe(settings: Settings) {
@@ -48,7 +50,8 @@ export function readJobs(file:string): StudioQueue {
     /^[a-f0-9]{64}\.png$/.test(job.version) && typeof job.redo==="boolean" &&
     ["openai","minimax"].includes(job.provider) && ["openai","minimax","independent"].includes(job.source) &&
     (job.imageBase===undefined || typeof job.imageBase==="string") &&
-    typeof job.imageModel==="string" && (job.reason===undefined || typeof job.reason==="string") && ["classic","album","archive","match"].includes(job.style) &&
+    (job.requireConfidentFront===undefined || typeof job.requireConfidentFront==="boolean") &&
+    (job.candidate===undefined || typeof job.candidate==="string") && typeof job.imageModel==="string" && (job.reason===undefined || typeof job.reason==="string") && ["classic","album","archive","match"].includes(job.style) &&
     ["ivory","slate"].includes(job.album) && ["wine","olive","navy"].includes(job.archive) &&
     ["waiting","running","done","review","failed"].includes(job.state)
   )) throw new Error("展馆图任务文件格式无效。");

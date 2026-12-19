@@ -30,6 +30,11 @@ export type FxRate = {
   source: string;
   revision: number;
 };
+// A revision is local to an effective date and can repeat when editing the date.
+export function rateVersion(rate: FxRate) {
+  return JSON.stringify([rate.id, rate.effectiveDate, rate.revision, rate.rateMicros.toString(), rate.source]);
+}
+
 export type FinancialConfig = {
   reportingCurrency: string;
   rates: FxRate[];

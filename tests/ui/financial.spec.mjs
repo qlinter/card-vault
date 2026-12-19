@@ -328,9 +328,77 @@ test("financial settings separate primary currency and support optional notes, e
   await testInfo.attach("financial-settings-expanded", { body: await settings.screenshot(), contentType: "image/png" });
   expect(fixtureDb(db => db.prepare("SELECT effectiveDate, rateMicros, source FROM ExchangeRate").all())).toEqual([{ effectiveDate: "2025-12-01", rateMicros: 7100000, source: "" }]);
   await row.getByRole("button", { name: "删除", exact: true }).click();
+  await row.getByRole("button", { name: "确认删除", exact: true }).click();
   await expect(row).toHaveCount(0);
   expect(fixtureDb(db => db.prepare("SELECT COUNT(*) AS count FROM ExchangeRate").get().count)).toBe(0);
   expect(fixtureDb(db => db.prepare("SELECT reportingCurrency FROM FinancialSettings WHERE id='default'").get().reportingCurrency)).toBe("USD");
+});
+
+test("rate removal counts actual conversions and rechecks the confirmation after another write", async ({page}) => {
+  fixtureDb(db => db.exec(`
+    INSERT INTO ExchangeRate(id,effectiveDate,rateMicros,source,revision) VALUES
+      ('old','2001-01-01',6000000,'',1),('used','2001-01-01',7000000,'',2),('next','2001-02-01',8000000,'',1);
+    INSERT INTO CardTransaction(id,cardId,kind,amountMinor,currency,paymentsJson,occurredAt,provenance) VALUES
+      ('dual','finance-ui','purchase',100,'CNY','[{"currency":"USD","amountMinor":"300"}]','2001-01-01T00:00:00.000Z','manual'),
+      ('outside','finance-ui','purchase',100,'USD',null,'2001-02-01T00:00:00.000Z','manual');
+    INSERT INTO CardExpense(id,cardId,kind,amountMinor,currency,occurredAt,provenance)
+      VALUES('fee','finance-ui','grading',100,'USD','2001-01-31T00:00:00.000Z','manual');
+    INSERT INTO CardValuation(id,cardId,amountMinor,currency,valuedAt,source,provenance) VALUES
+      ('first-usd','finance-ui',100,'USD','2001-01-02T00:00:00.000Z','个人估计','manual'),
+      ('direct','finance-ui',200,'CNY','2001-01-03T00:00:00.000Z','个人估计','manual'),
+      ('newer-usd','finance-ui',300,'USD','2001-01-05T00:00:00.000Z','个人估计','manual');
+  `));
+  await page.goto("/settings");
+  const settings = page.locator("#financial-settings");
+  await settings.getByRole("button",{name:"展开财务"}).click();
+  await settings.locator("summary").click();
+  const rows = settings.locator(".exchange-rate-row");
+  const historical = rows.nth(2), target = rows.nth(1);
+  await historical.getByRole("button", {name:"删除",exact:true}).click();
+  await expect(historical).toContainText("仅移除此历史修订");
+  await historical.getByRole("button", {name:"取消"}).click();
+  await target.getByRole("button", {name:"删除",exact:true}).click();
+  await expect(target).toContainText("2001-01-01 – 2001-01-31");
+  await expect(target).toContainText("1 张卡 · 3 条换算记录");
+  fixtureDb(db => db.exec("UPDATE CardExpense SET currency='CNY' WHERE id='fee'"));
+  await target.getByRole("button",{name:"确认删除"}).click();
+  await expect(target.getByRole("alert")).toContainText("收藏数据已变化");
+  await target.getByRole("button",{name:"取消"}).click();
+  await target.getByRole("button",{name:"删除",exact:true}).click();
+  await expect(target).toContainText("1 张卡 · 2 条换算记录");
+  fixtureDb(db => db.exec("UPDATE ExchangeRate SET rateMicros=7100000,revision=3 WHERE id='used'"));
+  await target.getByRole("button",{name:"确认删除"}).click();
+  await expect(target.getByRole("alert")).toContainText("汇率已更改");
+  expect(fixtureDb(db => db.prepare("SELECT rateMicros FROM ExchangeRate WHERE id='used'").get().rateMicros)).toBe(7100000);
+});
+
+test("stale exchange-rate edits and deletes preserve the newer revision and edited input", async ({ page, context }) => {
+  fixtureDb(db => db.exec("INSERT INTO ExchangeRate(id,effectiveDate,rateMicros,source,revision) VALUES('stale','2026-01-01',7000000,'',1)"));
+  async function form(tab) {
+    await tab.goto("/settings");
+    const settings = tab.locator("#financial-settings");
+    await settings.getByRole("button", { name: "展开财务" }).click();
+    await settings.locator("summary").click();
+    const row = settings.locator(".exchange-rate-row");
+    await row.getByRole("button", { name:"编辑",exact:true }).click();
+    return row;
+  }
+  const other = await context.newPage();
+  try {
+    const first = await form(page), stale = await form(other);
+    await first.locator('[name="rate"]').fill("7.1");
+    await first.getByRole("button", { name: "保存修改" }).click();
+    await expect(first.getByRole("status")).toBeVisible();
+    await stale.locator('[name="rate"]').fill("7.2");
+    await stale.getByRole("button", { name: "保存修改" }).click();
+    await expect(stale.getByRole("alert")).toContainText("汇率已更改");
+    await expect(stale.locator('[name="rate"]')).toHaveValue("7.2");
+    await stale.getByRole("button",{name:"关闭编辑"}).click();
+    await stale.getByRole("button",{name:"删除",exact:true}).click();
+    await expect(stale.getByRole("button",{name:"确认删除",exact:true})).toHaveCount(0);
+    await expect(stale.getByRole("alert")).toContainText("汇率已更改");
+    expect(fixtureDb(db => db.prepare("SELECT rateMicros FROM ExchangeRate WHERE id='stale'").get()?.rateMicros)).toBe(7100000);
+  } finally { await other.close(); }
 });
 
 test("single-currency purchases and a cross-currency sale share one reporting value", async ({ page }, testInfo) => {

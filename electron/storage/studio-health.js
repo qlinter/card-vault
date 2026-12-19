@@ -1,10 +1,10 @@
 const { readFile } = require("node:fs/promises");
 const path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const sharp = require("sharp");
+const { inspectStudioImage, saveDamageReport } = require("../../lib/studio-integrity");
 const { studioFilename, studioFiles, studioFileStatus } = require("../../lib/studio-file");
 
-async function inspectStudioHealth(dataDir) {
+async function inspectStudioHealth(dataDir, { cache = true, signal } = {}) {
   const db = new DatabaseSync(path.join(dataDir, "dev.db"), { readOnly: true });
   let cards;
   try {
@@ -15,13 +15,16 @@ async function inspectStudioHealth(dataDir) {
   const directory = path.join(dataDir, "studio-images");
   const files = await studioFiles(directory);
   const result = { ready: 0, missing: [], review: [], damaged: [], historical: [], failures: [], stale: [] };
+  const damagedVersions = new Set();
   const versions = new Map();
   for (const card of cards) {
+    signal?.throwIfAborted();
     const name = studioFilename({ ...card, images: [{ id: card.imageId, path: card.path, rotation: card.rotation }] }, item=>files.has(item));
     versions.set(card.id,name);
     const item = { id: card.id, title: card.cardTitle };
     const status = studioFileStatus(files, name);
     const preview = name + ".preview";
+    files.delete(name + ".crop.json");
     if (status === "missing") result.missing.push(item);
     if (files.has(name+".error")) {
       const code = await readFile(path.join(directory,name+".error"),"utf8");
@@ -31,12 +34,11 @@ async function inspectStudioHealth(dataDir) {
     let damaged=false;
     for (const target of [name,preview]) {
       if (!files.delete(target)) continue;
-      try {
-        const image = sharp(path.join(directory, target), { failOn: "warning" });
-        if ((await image.metadata()).format !== "png") throw new Error("Expected PNG");
-        await image.stats();
-        if (target===name) result.ready++;
-      } catch { damaged=true; }
+      const entry = await inspectStudioImage(path.join(directory,target), "verify");
+      if (!entry?.valid) {
+        damaged = true;
+        if (entry) damagedVersions.add(entry.version);
+      } else if (target === name) result.ready++;
     }
     if (damaged) result.damaged.push(item);
   }
@@ -51,6 +53,10 @@ async function inspectStudioHealth(dataDir) {
         result.stale.push({id:job.id,title:titles.get(job.id) || ""});
     }
   }
+  signal?.throwIfAborted();
+  if (cache) saveDamageReport(dataDir,damagedVersions);
+  result.historicalPreviews = [...files].filter(name => name.endsWith(".png.preview")).sort();
+  result.historicalCrops = [...files].filter(name => name.endsWith(".png.crop.json")).sort();
   result.historical = [...files].filter(name => name.endsWith(".png")).sort();
   return result;
 }

@@ -46,8 +46,8 @@ export function ImmersiveGallery({ source, onClose, guest = false, showcaseStudi
     <div ref={viewer.surface} className="immersive-surface">
     <div className="gallery-architecture" aria-hidden="true"><div className="gallery-spotlight" /><div className="gallery-floor" /><div className="gallery-wall-seam" /></div>
     <header className="immersive-top" onFocus={viewer.showControls}>
-      <div className="gallery-wordmark">{guest ? t("访客浏览") : "CARD VAULT"}</div>
-      {sceneLabel ? <div className="gallery-collection-heading">{sceneLabel}</div> : <span />}
+      <div className="gallery-wordmark">CARD VAULT</div>
+      {sceneLabel ? <div className="gallery-collection-heading">{sceneLabel}</div> : null}
       <div className="gallery-window-actions">
         <button ref={viewer.settingsToggle} type="button" className="gallery-icon-button" title={t("展馆设置")} aria-label={t("展馆设置")} aria-expanded={viewer.settingsOpen} aria-controls="gallery-settings" onClick={() => { viewer.pause(); viewer.setSettingsOpen(value => !value); viewer.showControls(); }}><ShowcaseIcon name="settings" /></button>
         <button type="button" className="gallery-icon-button" title={t(viewer.fullscreen ? "退出全屏" : "全屏")} aria-label={t(viewer.fullscreen ? "退出全屏" : "全屏")} onClick={viewer.toggleFullscreen}><ShowcaseIcon name="expand" /></button>

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readRequestText, RequestTooLargeError } from "../lib/request-body.ts";
+import { isCardIdBatch, readJsonObject, readRequestText, RequestTooLargeError } from "../lib/request-body.ts";
 
 function streamed(chunks: Uint8Array[], onCancel?: () => void) {
   const body = new ReadableStream({
@@ -30,4 +30,21 @@ test("oversized requests are rejected both with and without a declared length", 
   await assert.rejects(readRequestText(request, 5), RequestTooLargeError);
   assert.ok(cancelled);
   assert.equal(request.body?.locked, false);
+});
+
+test("JSON requests accept only objects and distinguish bad input from oversized streams", async () => {
+  const bytes = Buffer.from('{"q":"球星卡"}');
+  assert.deepEqual(await readJsonObject(streamed([bytes.subarray(0, 7), bytes.subarray(7)]), bytes.length),
+    { status: 200, body: { q: "球星卡" } });
+  assert.deepEqual(await readJsonObject(streamed([bytes]), bytes.length - 1), { status: 413 });
+  for (const value of ["", "{", "1", "null", "[]", '"text"']) {
+    assert.deepEqual(await readJsonObject(streamed([Buffer.from(value)]), 1024), { status: 400 });
+  }
+});
+
+test("card ID requests require distinct non-empty strings within both route limits", () => {
+  assert.ok(isCardIdBatch(["abc", "b"], 2, 3));
+  for (const input of [null, "a", [], [""], [1], ["a", "a"], ["a", "b", "c"], ["abcd"]]) {
+    assert.equal(isCardIdBatch(input, 2, 3), false);
+  }
 });

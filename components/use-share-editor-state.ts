@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import type { ShareCardDraft, SharePickerCard } from "@/components/share-card-picker";
-import type { ShareThemeCard, ShareThemeValues } from "@/lib/share-theme-domain";
+import { shareCardDraft, type ShareCardDraft, type SharePickerCard } from "@/lib/share-picker";
+import type { ShareThemeValues } from "@/lib/share-theme-domain";
 import type { SharePresentation } from "@/lib/share-presentation";
 import type { ShareSectionDraft } from "@/lib/share-sections";
 import type { ShareThemeId } from "@/lib/share-themes";
@@ -15,14 +15,14 @@ export type ShareEditorInitialValues = ShareThemeValues & {
 };
 
 function initialDrafts(cards: SharePickerCard[]): Record<string, ShareCardDraft> {
-  return Object.fromEntries(cards.map((card) => [card.id, { sortOrder: String(card.sortOrder), displayTitle: card.displayTitle, displayDescription: card.displayDescription }]));
+  return Object.fromEntries(cards.map((card) => [card.id, shareCardDraft(card)]));
 }
 
-export function useShareEditorState(cards: SharePickerCard[], catalog: ShareThemeCard[], initialValues: ShareEditorInitialValues) {
+export function useShareEditorState(cards: SharePickerCard[], byId: Map<string, SharePickerCard>, initialValues: ShareEditorInitialValues) {
   const initialCoverImagePath = initialValues.coverImagePath.startsWith("/share-covers/") ? initialValues.coverImagePath : "";
   const initialBackgroundImagePath = initialValues.backgroundImagePath.startsWith("/share-backgrounds/") ? initialValues.backgroundImagePath : "";
   const [activeStep, setActiveStep] = useState(0);
-  const [selectedIds, setSelectedIds] = useState(() => cards.filter((card) => card.selected).map((card) => card.id));
+  const [selectedIds, setSelectedIds] = useState(() => cards.map((card) => card.id));
   const [drafts, setDrafts] = useState(() => initialDrafts(cards));
   const [themeValues, setThemeValues] = useState<ShareThemeValues>(() => ({ title: initialValues.title, subtitle: initialValues.subtitle, description: initialValues.description, themeNarrative: initialValues.themeNarrative, themeHighlights: initialValues.themeHighlights, groupNotes: initialValues.groupNotes }));
   const [theme, setTheme] = useState<ShareThemeId>(initialValues.theme);
@@ -33,7 +33,7 @@ export function useShareEditorState(cards: SharePickerCard[], catalog: ShareThem
 
   const currentSnapshot = useMemo<ShareEditorSnapshot>(() => ({ selectedIds, drafts, themeValues, theme, presentation, sections, coverMode }), [coverMode, drafts, presentation, sections, selectedIds, theme, themeValues]);
   const initialSnapshot = useMemo<ShareEditorSnapshot>(() => ({
-    selectedIds: cards.filter((card) => card.selected).map((card) => card.id),
+    selectedIds: cards.map((card) => card.id),
     drafts: initialDrafts(cards),
     themeValues: { title: initialValues.title, subtitle: initialValues.subtitle, description: initialValues.description, themeNarrative: initialValues.themeNarrative, themeHighlights: initialValues.themeHighlights, groupNotes: initialValues.groupNotes },
     theme: initialValues.theme,
@@ -42,26 +42,21 @@ export function useShareEditorState(cards: SharePickerCard[], catalog: ShareThem
     coverMode: initialCoverImagePath ? "custom" : "auto"
   }), [cards, initialCoverImagePath, initialValues]);
 
-  const selectedAiCards = useMemo(() => {
-    const selectedSet = new Set(selectedIds);
-    return catalog.filter((card) => selectedSet.has(card.id));
-  }, [catalog, selectedIds]);
   const selectedCards = useMemo(() => {
-    const selectedSet = new Set(selectedIds);
     const selectedOrder = new Map(selectedIds.map((id, index) => [id, index]));
-    return cards.filter((card) => selectedSet.has(card.id)).sort((a, b) => {
+    return selectedIds.flatMap(id => byId.get(id) ?? []).sort((a, b) => {
       const aOrder = Number.parseInt(drafts[a.id]?.sortOrder ?? `${a.sortOrder}`, 10);
       const bOrder = Number.parseInt(drafts[b.id]?.sortOrder ?? `${b.sortOrder}`, 10);
       const aRank = Number.isFinite(aOrder) && aOrder > 0 ? aOrder : selectedOrder.get(a.id) ?? 0;
       const bRank = Number.isFinite(bOrder) && bOrder > 0 ? bOrder : selectedOrder.get(b.id) ?? 0;
       return aRank - bRank;
     });
-  }, [cards, drafts, selectedIds]);
+  }, [byId, drafts, selectedIds]);
 
   return {
     activeStep, setActiveStep, selectedIds, setSelectedIds, drafts, setDrafts, themeValues, setThemeValues, theme, setTheme,
     presentation, setPresentation, sections, setSections, coverMode, setCoverMode, message, setMessage,
-    currentSnapshot, initialSnapshot, selectedAiCards, selectedCards,
+    currentSnapshot, initialSnapshot, selectedCards,
     selectedCardLabels: selectedCards.map((card) => `${card.playerName} - ${card.cardTitle}`),
     initialCoverImagePath, initialBackgroundImagePath
   };

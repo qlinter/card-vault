@@ -2,28 +2,24 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron: electron, expect } = require("@playwright/test");
+const { expect } = require("@playwright/test");
+const { launchTestDesktop } = require("./test-desktop-session");
 const { initializeDatabase } = require("./database-schema");
 const { DatabaseSync } = require("node:sqlite");
 const { signInTestPage } = require("./test-account-helpers");
 
 async function main() {
   const executable = process.argv[2] ? path.resolve(process.argv[2]) : require("electron");
-  const launchArgs = process.argv[2] ? [] : [path.resolve(__dirname, "..")];
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "card-vault-account-desktop-"));
   const dbPath = path.join(root, "data", "dev.db");
   initializeDatabase(dbPath);
   const db = new DatabaseSync(dbPath);
   db.prepare("INSERT INTO Card(id,playerName,cardTitle,sport,visibility) VALUES('native-account','Desktop Protected Card','Account fixture','Basketball','private')").run(); db.close();
-  const env = { ...process.env, CARD_VAULT_USER_DATA_DIR: root, CARD_VAULT_ACCEPTANCE_MODE: "1" }; delete env.ELECTRON_RUN_AS_NODE;
   let app;
   const launch = async () => {
-    const logPath = path.join(root, "logs", "desktop.log");
-    const offset = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8").length : 0;
-    app = await electron.launch({ executablePath: executable, args: launchArgs, env, timeout: 60000 });
-    await expect.poll(() => fs.existsSync(logPath) && fs.readFileSync(logPath, "utf8").slice(offset).includes("Desktop app boot completed."), { timeout: 60000 }).toBe(true);
-    const page = await app.firstWindow(); await page.waitForLoadState("networkidle");
-    return page;
+    const session = await launchTestDesktop({ executable, development: !process.argv[2], userData: root });
+    app = session.app;
+    return session.page;
   };
   try {
     const page = await launch();

@@ -12,7 +12,8 @@ import { ShowcaseImage } from "@/components/showcase-image";
 import { ShowcaseIcon } from "@/components/showcase-icon";
 import { StartImmersive } from "@/components/immersive-viewer";
 import { prisma } from "@/lib/prisma";
-import { buildShowcaseCardHref, buildShowcaseHref, compareShowcaseGroupNames, normalizeGroupName, parseShowcasePage, showcaseOrderBy, SHOWCASE_PAGE_SIZE, toShowcaseWhere } from "@/lib/showcase";
+import { buildShowcaseCardHref, buildShowcaseHref, parseShowcasePage, showcaseOrderBy, SHOWCASE_PAGE_SIZE, toShowcaseWhere } from "@/lib/showcase";
+import { loadShowcaseGroups } from "@/lib/showcase-group-service";
 import { showcaseCaptionFields, showcaseFacts } from "@/lib/showcase-presentation";
 import { toScalar } from "@/lib/query-params";
 import { homeThumbnailPublicPath } from "@/lib/card-thumbnail-core.js";
@@ -26,9 +27,9 @@ export default async function ShowcasePage({ searchParams }: ShowcasePageProps) 
   const params = await searchParams;
   const query = { q: toScalar(params.q)?.trim() || undefined, group: toScalar(params.group)?.trim() || undefined };
   const where = toShowcaseWhere(query, guest);
-  const [totalCount, groupRows] = await Promise.all([
+  const [totalCount, groups] = await Promise.all([
     prisma.card.count({ where }),
-    prisma.card.groupBy({ by: ["playerName"], where: toShowcaseWhere({ q: query.q }, guest), _count: { _all: true }, orderBy: { playerName: "asc" } })
+    loadShowcaseGroups(query, guest)
   ]);
   const pageCount = Math.max(1, Math.ceil(totalCount / SHOWCASE_PAGE_SIZE));
   const page = Math.min(parseShowcasePage(toScalar(params.page)), pageCount);
@@ -41,13 +42,10 @@ export default async function ShowcasePage({ searchParams }: ShowcasePageProps) 
       take: SHOWCASE_PAGE_SIZE
     });
   const studioIds = new Set(studio ? await Promise.all(cards.map(async card => await existingStudioFile(card) ? card.id : null)) : []);
-  const groups = groupRows.flatMap(row => {
-    const name = normalizeGroupName(row.playerName);
-    return name ? [{ name, count: row._count._all }] : [];
-  });
-  if (query.group && !groups.some(group => group.name === query.group)) groups.push({ name: query.group, count: 0 });
-  groups.sort((a, b) => compareShowcaseGroupNames(a.name, b.name));
   const filtered = Boolean(query.q || query.group);
+  const summary = totalCount === 1
+    ? (filtered ? "当前展出 1 张卡牌" : "共 1 张卡牌")
+    : (filtered ? "当前展出 {0} 张卡牌" : "共 {0} 张卡牌");
   return <CollectionViewProvider scope={guest ? "guest-showcase" : "showcase"}><div className="page showcase-page showcase-backdrop">
     <h1 className="sr-only"><UiText text="展示" /></h1>
     <header className="showcase-heading">
@@ -56,14 +54,14 @@ export default async function ShowcasePage({ searchParams }: ShowcasePageProps) 
       {!guest ? <Link className="showcase-action showcase-shares" href="/shares"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="6" width="14" height="16" rx="2" /><path d="M7 6V2h14v16h-4" /></svg><UiText text="分享集" /></Link> : null}
       <form className="showcase-search" method="get" role="search">
         <ShowcaseIcon name="search" />
-        <UiElement as="input" uiAttributes={["aria-label"]} name="q" defaultValue={query.q ?? ""} aria-label={guest ? "搜索公开卡牌" : "搜索卡牌主体、Team、系列、年份、标签..."} className="showcase-search-input" />
+        <UiElement as="input" uiAttributes={["aria-label"]} name="q" defaultValue={query.q ?? ""} aria-label={guest ? "搜索公开卡牌" : "搜索卡牌主体、卡名、品牌、系列、平行版本、年份、标签等"} className="showcase-search-input" />
         {query.group ? <input type="hidden" name="group" value={query.group} /> : null}
         <button className="showcase-tool" type="submit"><UiText text="搜索" /></button>
         {filtered ? <Link className="showcase-tool" href="/showcase"><UiText text="清空" /></Link> : null}
       </form>
     </header>
-    <ShowcaseGroupFilter groups={groups} activeGroup={query.group} queryText={query.q} />
-    <ShowcaseViews sourceSwitch={<ShowcaseSourceSwitch studio={studio} guest={guest} />} hasCards={cards.length > 0} heading={<h2 className="showcase-current-group">{query.group ?? <UiText text="全部卡牌" />}<span className="showcase-summary"><UiText text={filtered ? "当前展出 {0} 张卡牌" : "共 {0} 张卡牌"} values={[totalCount]} /></span></h2>}>
+    <ShowcaseGroupFilter key={JSON.stringify([guest, query.group, query.q])} initial={groups} activeGroup={query.group} queryText={query.q} />
+    <ShowcaseViews sourceSwitch={<ShowcaseSourceSwitch studio={studio} guest={guest} />} hasCards={cards.length > 0} heading={<h2 className="showcase-current-group">{query.group ?? <UiText text="全部卡牌" />}<span className="showcase-summary"><UiText text={summary} values={[totalCount]} /></span></h2>}>
       <div className="showcase-grid">
         {cards.map((card, index) => {
           const facts = new Map(showcaseFacts(card).map(fact => [fact.label, fact.value]));

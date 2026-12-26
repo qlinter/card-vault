@@ -17,6 +17,13 @@ test("all four layouts require accepted studio images even when every original e
   });
   try {
     await page.goto("/showcase/group-photo?group="+encodeURIComponent(group));
+    const thumbnails = page.locator(".group-card-thumb");
+    await expect(thumbnails.getByRole("img", { name: "暂无展馆图" })).toHaveCount(3);
+    await page.getByRole("button", { name: "选择语言" }).click();
+    await page.getByRole("menuitemradio", { name: "English" }).click();
+    await expect(thumbnails.getByRole("img", { name: "No studio image" })).toHaveCount(3);
+    await page.getByRole("button", { name: "Choose language" }).click();
+    await page.getByRole("menuitemradio", { name: "简体中文" }).click();
     for(const mode of ["stage","tiers","wall","mosaic"]){
       await page.getByLabel("构图").selectOption(mode);
       await expect(page.getByRole("button",{name:"生成预览"})).toBeDisabled();

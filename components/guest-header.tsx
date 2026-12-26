@@ -13,10 +13,7 @@ export function GuestHeader() {
   const [error, setError] = useState("");
   return <header className="topbar">
     <div className="container topbar-inner guest-topbar">
-      <div className="guest-identity">
-        <Link href="/showcase" className="brand"><VaultMark />Card Vault</Link>
-        <span className="guest-mode-label">{english ? "Guest browsing" : "访客浏览"}</span>
-      </div>
+      <Link href="/showcase" className="brand"><VaultMark />Card Vault</Link>
       <div className="header-utilities">
         <button type="button" className="btn btn-secondary btn-quiet" disabled={busy} onClick={async () => {
           setBusy(true); setError("");

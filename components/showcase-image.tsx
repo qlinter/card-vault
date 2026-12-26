@@ -2,10 +2,18 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fitShowcaseImage } from "@/lib/showcase-presentation";
-import { UiText } from "./ui-text";
+import { useLanguage } from "./language-provider";
 import { ShowcaseIcon } from "./showcase-icon";
 
 type ShowcaseImageProps = { src?: string; alt: string; rotation?: number; eager?: boolean; priority?: boolean; shadow?: boolean; onStatus?: (status: "loaded" | "error") => void };
+
+function ImagePlaceholder({ alt, failed }: { alt: string; failed: boolean }) {
+  const { t } = useLanguage();
+  const message = t(failed ? "图片暂时无法显示" : "暂无卡图");
+  return <span className="showcase-image-placeholder" role="img" aria-label={alt || message}>
+    <ShowcaseIcon name="image" /><span>{message}</span>
+  </span>;
+}
 
 /** The reserved frame fits the actual image bounds, including quarter-turn rotations. */
 export function ShowcaseImage({ src, alt, rotation = 0, eager = false, priority = false, shadow = true, onStatus }: ShowcaseImageProps) {
@@ -34,6 +42,6 @@ export function ShowcaseImage({ src, alt, rotation = 0, eager = false, priority 
       onLoad={event => setNatural({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })}
       onError={() => setFailed(true)}
       style={{ width: dimensions?.width, height: dimensions?.height, transform: `rotate(${rotation}deg)` }} /> :
-      <span className="showcase-image-placeholder" role="img" aria-label={alt}><ShowcaseIcon name="image" /><span><UiText text={failed ? "图片暂时无法显示" : "暂无卡图"} /></span></span>}
+      <ImagePlaceholder alt={alt} failed={failed} />}
   </span>;
 }

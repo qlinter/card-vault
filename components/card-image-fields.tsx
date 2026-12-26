@@ -1,6 +1,9 @@
 "use client";
 
+import { StudioEntryControls } from "./studio-entry-controls";
+import type { StudioEntry, EntryDefaults } from "@/lib/studio-framing";
 import { CardStudioPanel } from "./card-studio-panel";
+import { StudioAlbumButton, StudioAlbumSaveHint } from "./studio-album-editor";
 import { UiElement, UiText } from "@/components/ui-text";
 import { cardImageSelectionError } from "@/lib/card-image-limits.js";
 import type { DraftImage } from "@/lib/card-entry-draft-images.js";
@@ -42,6 +45,8 @@ type CardImageFieldsProps = {
   queuedImages: QueuedImage[];
   draftImages?: DraftImage[];
   initialFrontChoice?: string;
+  initialStudioEntry?: StudioEntry;
+  studioDefaults?: EntryDefaults;
 };
 
 function RotationButtons({ label, onLeft, onRight }: { label: string; onLeft: () => void; onRight: () => void }) {
@@ -53,13 +58,21 @@ function RotationButtons({ label, onLeft, onRight }: { label: string; onLeft: ()
   );
 }
 
-export function CardImageFields({ mode, cardTitle, existingImages, queuedImages, draftImages, initialFrontChoice, children, studioCardId }: CardImageFieldsProps) {
-  const [existingRotations, setExistingRotations] = useState<Record<string, number>>(() => Object.fromEntries(
-    existingImages.map((image) => [image.id, normalizeCardImageRotation(image.rotation)])
+function useImageRotations(images: { id: string; rotation?: number }[], onRotate?: () => void) {
+  const [rotations, setRotations] = useState<Record<string, number>>(() => Object.fromEntries(
+    images.map(image => [image.id, normalizeCardImageRotation(image.rotation)])
   ));
-  const [queuedRotations, setQueuedRotations] = useState<Record<string, number>>(() => Object.fromEntries(
-    queuedImages.map((image) => [image.id, normalizeCardImageRotation(image.rotation)])
-  ));
+  function rotate(id: string, direction: -1 | 1) {
+    setRotations(current => ({ ...current, [id]: rotateCardImageDegrees(current[id] ?? 0, direction) }));
+    onRotate?.();
+  }
+  const persisted = Object.fromEntries(Object.entries(rotations).map(([id, angle]) => [id, toPersistedCardImageRotation(angle)]));
+  return { rotations, rotate, persisted };
+}
+
+export function CardImageFields({ mode, cardTitle, existingImages, queuedImages, draftImages, initialFrontChoice, initialStudioEntry, studioDefaults, children, studioCardId }: CardImageFieldsProps) {
+  const existing = useImageRotations(existingImages);
+  const queued = useImageRotations(queuedImages, notifyChange);
   const [newImages, setNewImages] = useState<NewImagePreview[]>([]);
   const [choice, setChoice] = useState(initialFrontChoice ?? "");
   const [removed, setRemoved] = useState<string[]>([]);
@@ -71,10 +84,12 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
   const front = available.includes(choice) ? choice : available[0] ?? "";
   const savedFront = existingImages[0];
   const frontChanged = savedFront && (front !== "existing:" + savedFront.id ||
-    toPersistedCardImageRotation(existingRotations[savedFront.id]) !== savedFront.rotation);
+    existing.persisted[savedFront.id] !== savedFront.rotation);
+  const photosChanged = Boolean(frontChanged || newImages.length || removed.length ||
+    existingImages.some(image => existing.persisted[image.id] !== image.rotation));
   function selectFront(key: string) {
     setChoice(key);
-    fileInput.current?.form?.dispatchEvent(new Event("input", { bubbles: true }));
+    notifyChange();
   }
   function frontButton(key: string) {
     const selected = front === key;
@@ -133,6 +148,7 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
   function selectNewImages(event: ChangeEvent<HTMLInputElement>) {
     if (choice.startsWith("new:")) setChoice("");
     event.target.dataset.draftRestored = "selected";
+    event.target.dataset.selectionKey = crypto.randomUUID();
     selectedFiles.current = Array.from(event.target.files ?? []);
     const error = cardImageSelectionError(selectedFiles.current);
     event.target.setCustomValidity(error);
@@ -148,12 +164,7 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
     setNewImages(next);
   }
 
-  function rotateExisting(id: string, direction: -1 | 1) {
-    setExistingRotations((current) => ({ ...current, [id]: rotateCardImageDegrees(current[id] ?? 0, direction) }));
-  }
-
-  function rotateQueued(id: string, direction: -1 | 1) {
-    setQueuedRotations((current) => ({ ...current, [id]: rotateCardImageDegrees(current[id] ?? 0, direction) }));
+  function notifyChange() {
     fileInput.current?.form?.dispatchEvent(new Event("input", { bubbles: true }));
   }
 
@@ -161,7 +172,7 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
     setNewImages((current) => current.map((image) => image.id === id
       ? { ...image, rotation: rotateCardImageDegrees(image.rotation, direction) }
       : image));
-    fileInput.current?.form?.dispatchEvent(new Event("input", { bubbles: true }));
+    notifyChange();
   }
 
   return (
@@ -176,12 +187,8 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
       </label>
       <input type="hidden" name="frontChoice" value={front} />
 
-      <input type="hidden" name="existingImageRotations" value={JSON.stringify(Object.fromEntries(
-        Object.entries(existingRotations).map(([id, rotation]) => [id, toPersistedCardImageRotation(rotation)])
-      ))} />
-      <input type="hidden" name="queuedImageRotations" value={JSON.stringify(Object.fromEntries(
-        Object.entries(queuedRotations).map(([id, rotation]) => [id, toPersistedCardImageRotation(rotation)])
-      ))} />
+      <input type="hidden" name="existingImageRotations" value={JSON.stringify(existing.persisted)} />
+      <input type="hidden" name="queuedImageRotations" value={JSON.stringify(queued.persisted)} />
       <input type="hidden" name="newImageRotations" value={JSON.stringify(
         newImages.map((image) => toPersistedCardImageRotation(image.rotation))
       )} />
@@ -211,10 +218,10 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
             {queuedImages.map((image, index) => (
               <figure className="card-image-edit-item" key={image.id}>
                 <div className="card-image-preview-frame">
-                  <img src={image.url} alt={`${image.side === "front" ? "正面" : "背面"}：${image.originalName}`} style={cardImageRotationStyle(queuedRotations[image.id], { continuous: true })} />
+                  <img src={image.url} alt={`${image.side === "front" ? "正面" : "背面"}：${image.originalName}`} style={cardImageRotationStyle(queued.rotations[image.id], { continuous: true })} />
                 </div>
                 {frontButton("queued:" + image.id)}
-                <RotationButtons label={`队列第 ${index + 1} 张图片`} onLeft={() => rotateQueued(image.id, -1)} onRight={() => rotateQueued(image.id, 1)} />
+                <RotationButtons label={`队列第 ${index + 1} 张图片`} onLeft={() => queued.rotate(image.id, -1)} onRight={() => queued.rotate(image.id, 1)} />
                 <figcaption><span><UiText text={image.side === "front" ? "正面" : "背面"} /></span></figcaption>
               </figure>
             ))}
@@ -222,6 +229,16 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
         </section>
       ) : null}
 
+      {mode==="create" && studioDefaults && front && <StudioEntryControls
+        defaults={studioDefaults} initial={initialStudioEntry} front={front}
+        photos={[
+          ...queuedImages.map(image=>({id:"queued:"+image.id,url:image.url,rotation:queued.persisted[image.id]})),
+          ...newImages.map((image,index)=>({id:"new:"+index,url:image.url,rotation:toPersistedCardImageRotation(image.rotation)}))
+        ]} />}
+      {mode==="edit" && studioCardId && !existingImages.length && <div className="full cv-toolbar">
+        <StudioAlbumButton id={studioCardId} photoCount={0} editHref="#archive-images" disabled={photosChanged}/>
+        {photosChanged && <StudioAlbumSaveHint/>}
+      </div>}
       {mode === "edit" && existingImages.length > 0 ? (
         <div className="full card-image-workspace">
           <section className="card-image-editor">
@@ -230,10 +247,10 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
               {existingImages.map((image, index) => (
                 <figure className="card-image-edit-item" key={image.id}>
                   <div className="card-image-preview-frame">
-                    <img src={image.url} alt={`${cardTitle} 图片 ${index + 1}`} style={cardImageRotationStyle(existingRotations[image.id], { continuous: true })} />
+                    <img src={image.url} alt={`${cardTitle} 图片 ${index + 1}`} style={cardImageRotationStyle(existing.rotations[image.id], { continuous: true })} />
                   </div>
                   {frontButton("existing:" + image.id)}
-                  <RotationButtons label={`第 ${index + 1} 张现有图片`} onLeft={() => rotateExisting(image.id, -1)} onRight={() => rotateExisting(image.id, 1)} />
+                  <RotationButtons label={`第 ${index + 1} 张现有图片`} onLeft={() => existing.rotate(image.id, -1)} onRight={() => existing.rotate(image.id, 1)} />
                   <label>
                     <input type="checkbox" name="removeImageIds" value={image.id} checked={removed.includes(image.id)} onChange={event => {
                       const checked = event.target.checked;
@@ -244,7 +261,8 @@ export function CardImageFields({ mode, cardTitle, existingImages, queuedImages,
               ))}
             </div>
           </section>
-          {studioCardId && <CardStudioPanel id={studioCardId} front={savedFront} frontChanged={frontChanged} />}
+          {studioCardId && <CardStudioPanel id={studioCardId} front={savedFront} frontChanged={frontChanged}
+            photoCount={existingImages.length} photosChanged={photosChanged} />}
         </div>
 
       ) : null}

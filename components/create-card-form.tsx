@@ -12,6 +12,8 @@ import {
   type FormEvent,
   type ReactNode
 } from "react";
+import { StudioActivity } from "./studio-activity";
+import { parseStudioEntry, type StudioEntry, type EntryDefaults } from "@/lib/studio-framing";
 import { createCardFormAction, type CreateCardFormState } from "@/app/actions/cards";
 import { CardForm } from "@/components/card-form";
 import { CardEntryTemplatePanel } from "@/components/card-entry-template-panel";
@@ -37,6 +39,9 @@ type CreateCardFormProps = {
   initialQueueRotations?: Record<string, number>;
   initialImages?: DraftImage[];
   initialFrontChoice?: string;
+  initialStudioEntry?: StudioEntry;
+  studioDefaults:EntryDefaults;
+  previousStudio?:string;
   initialMessage?: string;
   recentDrafts: CardEntryDraftSummary[];
   queueItem?: CardEntryQueueItemSummary;
@@ -77,8 +82,8 @@ export function CreateCardForm({
   initialDraftVersion,
   initialQueueRotations,
   initialImages = [],
-  initialFrontChoice,
-  initialMessage,
+  initialFrontChoice, initialStudioEntry, studioDefaults,
+  initialMessage,previousStudio,
   recentDrafts,
   queueItem,
   queueNavigation = {},
@@ -146,13 +151,14 @@ export function CreateCardForm({
     if (!hasCardEntryDraftContent(values) && !draftIdRef.current && !images.length && !queueItem) return;
     const imageError = cardImageSelectionError(images);
     if (imageError) throw new Error(imageError);
-    const signature = JSON.stringify(images.map(file => [file.name, file.size, file.lastModified]));
+    const signature = JSON.stringify(images.map(file => [file.name, file.size, file.lastModified,imageInput?.dataset.selectionKey]));
     const restored = imageInput?.dataset.draftRestored === "restored";
     if (savedImages.current === undefined && restored) savedImages.current = signature;
     const manageImages = !initialImages.length || Boolean(imageInput?.dataset.draftRestored) || images.length > 0;
     if (asCopy && initialImages.length && !manageImages) throw new Error("草稿图片尚未恢复，请稍候或重新选择图片。");
     const changedImages = asCopy ? images.length > 0 : manageImages && savedImages.current !== signature;
     const frontChoice = manageImages ? (formRef.current?.elements.namedItem("frontChoice") as HTMLInputElement | null)?.value : undefined;
+    const studioEntry = manageImages ? parseStudioEntry((formRef.current?.elements.namedItem("studioEntry") as HTMLInputElement | null)?.value) : undefined;
     const rotations = manageImages ? JSON.parse(String((formRef.current?.elements.namedItem("newImageRotations") as HTMLInputElement | null)?.value || "[]")) : undefined;
     if (announce && mountedRef.current) setDraftStatus("正在保存草稿...");
 
@@ -163,6 +169,7 @@ export function CreateCardForm({
       body.set("expectedVersion", versionRef.current ?? "");
     }
     body.set("values", JSON.stringify(values));
+    if (studioEntry) body.set("studioEntry",JSON.stringify(studioEntry));
     if (frontChoice !== undefined) body.set("frontChoice", frontChoice);
     body.set("imageRotations", JSON.stringify(rotations || []));
     const queueRotations = queueItem ? JSON.parse(String((formRef.current?.elements.namedItem("queuedImageRotations") as HTMLInputElement)?.value || "{}")) : undefined;
@@ -174,6 +181,10 @@ export function CreateCardForm({
       // Detach the copy from its single-use queue item and keep the displayed image order.
       const keys = [...queueItem.images.map(image => "queued:" + image.id), ...images.map((_, index) => "new:" + index)];
       const frontIndex = keys.indexOf(frontChoice ?? "");
+      if (studioEntry?.source) {
+        const index=keys.indexOf(studioEntry.source);
+        body.set("studioEntry",JSON.stringify(index<0 ? {mode:"skip"} : {...studioEntry,source:"new:"+index}));
+      }
       body.set("frontChoice", "new:" + Math.max(0, frontIndex));
       body.set("imageRotations", JSON.stringify([...queueItem.images.map(image => queueRotations[image.id] ?? 0), ...(rotations ?? [])]));
       for (const image of queueItem.images) {
@@ -185,7 +196,7 @@ export function CreateCardForm({
     }
     if (changedImages) images.forEach(file => body.append("images", file));
     const response = await fetch("/api/card-entry/drafts", changedImages || (asCopy && queueItem) ? { method: "POST", body } : {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, expectedVersion: asCopy ? undefined : versionRef.current, queueItemId: asCopy ? undefined : queueItem?.id, queuedImageRotations: asCopy ? undefined : queueRotations, values, frontChoice, imageRotations: rotations })
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id, expectedVersion: asCopy ? undefined : versionRef.current, queueItemId: asCopy ? undefined : queueItem?.id, queuedImageRotations: asCopy ? undefined : queueRotations, values, frontChoice, studioEntry, imageRotations: rotations })
     });
     const result = (await response.json()) as DraftSaveResponse;
     if (response.status === 409) {
@@ -501,7 +512,8 @@ export function CreateCardForm({
 
       <div className="entry-form-column">
         {initialMessage ? (
-          <p className="note-ok"><UiText text={initialMessage} /></p>
+          <p className="note-ok"><UiText text={initialMessage} /> {previousStudio &&
+            <StudioActivity id={previousStudio} href={"/cards/"+encodeURIComponent(previousStudio)+"/edit#studio-image"} previous initial="waiting"/>}</p>
         ) : null}
         {draftStatus || queueNavigation.previousId || queueNavigation.nextId || isPending ? (
           <div className="entry-draft-status" aria-live="polite">
@@ -530,6 +542,7 @@ export function CreateCardForm({
           values={state.values}
           formRef={formRef}
           draftId={draftId} draftVersion={initialDraftVersion}
+          initialStudioEntry={initialStudioEntry} studioDefaults={studioDefaults}
           draftImages={initialImages} initialFrontChoice={initialFrontChoice}
           onSubmit={prepareSubmit}
           onInvalid={(event) => {

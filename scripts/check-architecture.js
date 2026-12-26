@@ -5,17 +5,13 @@ const { builtinModules } = require("node:module");
 const ts = require("typescript");
 
 const root = path.resolve(__dirname, "..");
-const directories = ["app", "components", "lib", "electron", "scripts"];
-const files = directories.flatMap(directory => fs.readdirSync(path.join(root, directory), { recursive: true })
-  .filter(name => /\.(?:tsx?|[cm]?js)$/.test(name) && !name.endsWith(".d.ts"))
-  .map(name => `${directory}/${name.replaceAll(path.sep, "/")}`));
-for (const file of ["proxy.ts", "next.config.mjs"]) if (fs.existsSync(path.join(root, file))) files.push(file);
+const { projectSources } = require("./project-sources");
+const files = projectSources(root).filter(name => /\.(?:tsx?|[cm]?js)$/.test(name) && !name.endsWith(".d.ts"));
 const sources = new Map(files.map(file => [file, fs.readFileSync(path.join(root, file), "utf8")]));
 const nodeModules = new Set(builtinModules.map(name => name.replace(/^node:/, "")));
 const directives = new Map();
 
-function specifiers(file, source) {
-  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
+function specifiers(ast) {
   const imports = new Set();
   function visit(node) {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier) imports.add(node.moduleSpecifier.text);
@@ -38,24 +34,21 @@ function resolve(file, specifier) {
 }
 
 const graph = new Map();
-const runtimeImports = new Map();
 for (const [file, source] of sources) {
+  const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
   const prologue = new Set();
-  for (const statement of ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true).statements) {
+  for (const statement of ast.statements) {
     if (!ts.isExpressionStatement(statement) || !ts.isStringLiteral(statement.expression)) break;
     prologue.add(statement.expression.text);
   }
   directives.set(file, prologue);
-  const imports = specifiers(file, source);
+  const imports = specifiers(ast);
   for (const specifier of imports.filter(value => value.startsWith(".") || value.startsWith("@/"))) {
     const base = specifier.startsWith("@/") ? specifier.slice(2) : path.posix.join(path.posix.dirname(file), specifier);
     assert.ok(resolve(file, specifier) || [base, `${base}.json`, `${base}.d.ts`].some(candidate => fs.existsSync(path.join(root, candidate))),
       `Missing local dependency: ${file} -> ${specifier}`);
   }
   graph.set(file, imports.map(specifier => resolve(file, specifier)).filter(Boolean));
-  // Transpilation removes type-only imports, including older implicit type imports.
-  const emitted = ts.transpileModule(source, { fileName: file, compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.Preserve } }).outputText;
-  runtimeImports.set(file, specifiers(file, emitted));
 }
 
 const complete = new Set();
@@ -72,7 +65,13 @@ function checkClientBoundary(file, stack = []) {
   // Next.js turns server-action imports into references; their implementation stays on the server.
   if (directives.get(file).has("use server") || checkedClientFiles.has(file)) return;
   checkedClientFiles.add(file);
-  for (const specifier of runtimeImports.get(file)) {
+  // Only client-reachable files need transpilation to remove type-only dependencies.
+  const emitted = ts.transpileModule(sources.get(file), {
+    fileName: file,
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.Preserve }
+  }).outputText;
+  const runtime = ts.createSourceFile(file, emitted, ts.ScriptTarget.Latest, true);
+  for (const specifier of specifiers(runtime)) {
     assert.ok(!nodeModules.has(specifier.replace(/^node:/, "")) && specifier !== "@prisma/client" && specifier !== "server-only",
       `Server dependency in client code: ${[...stack, file, specifier].join(" -> ")}`);
     const dependency = resolve(file, specifier);

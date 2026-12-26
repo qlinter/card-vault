@@ -25,7 +25,7 @@
 .immersive-top { grid-template-columns: minmax(180px, 1fr) auto minmax(180px, 1fr); }
 .gallery-wordmark { justify-self: start; font-size: var(--gallery-font-ui); letter-spacing: .16em; font-weight: var(--weight-medium); }
 .gallery-collection-heading { color: var(--gallery-secondary); font-size: var(--gallery-font-meta); letter-spacing: .04em; max-width: 36vw; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.gallery-window-actions { display: flex; justify-self: end; gap: 8px; }
+.gallery-window-actions { grid-column: -2; display: flex; justify-self: end; gap: 8px; }
 .immersive-viewer button { font: inherit; cursor: pointer; }
 .immersive-viewer button:disabled { opacity: .28; cursor: default; }
 .immersive-viewer button:focus-visible, .immersive-viewer summary:focus-visible, .immersive-viewer input:focus-visible, .immersive-viewer select:focus-visible { outline: 2px solid var(--gallery-accent); outline-offset: 4px; }
@@ -149,5 +149,11 @@
   .immersive-controls { grid-template-columns: 1fr auto; padding-inline: 16px; gap: 8px; }
   .immersive-transport { justify-self: start; gap: 3px; }
   .gallery-image-pagination { margin-right: 0; padding-right: 0; }
+}
+@media (max-width: 480px) {
+  .immersive-surface:has(.gallery-image-pagination) { grid-template-rows: 64px minmax(0, 1fr) 104px; }
+  .immersive-controls:has(.gallery-image-pagination) { grid-template-columns: 1fr; gap: 0; padding-inline: .5rem; }
+  .immersive-controls:has(.gallery-image-pagination) > :is(.immersive-transport, .gallery-image-tools) { justify-self: center; }
+  .gallery-image-pagination { padding-right: .35rem; margin-right: .35rem; }
 }
 @media(prefers-reduced-motion: reduce) { .immersive-viewer *, .immersive-viewer *::before, .immersive-viewer *::after { transition: none !important; animation: none !important; } }

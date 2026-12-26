@@ -20,7 +20,7 @@ test("theme registry supplies offline assets and readable text/control pairs", (
     assert.equal(normalizeAppTheme(theme.id), theme.id);
     if (theme.id === "classic") continue;
     const tokens = theme.tokens;
-    for (const [text, background] of [["--ink", "--surface"], ["--slate", "--surface"], ["--muted-ink", "--surface-soft"], ["--theme-on-accent", "--accent"], ["--theme-positive", "--surface"], ["--theme-negative", "--surface"], ["--teal", "--surface"]]) {
+    for (const [text, background] of [["--ink", "--surface"], ["--slate", "--surface"], ["--muted-ink", "--surface-soft"], ["--muted-ink", "--theme-canvas"], ["--theme-on-accent", "--accent"], ["--theme-positive", "--surface"], ["--theme-negative", "--surface"], ["--teal", "--surface"]]) {
       const values = [luminance(tokens[text as keyof typeof tokens]), luminance(tokens[background as keyof typeof tokens])].sort((a, b) => b - a);
       assert.ok((values[0] + .05) / (values[1] + .05) >= 4.5, `${theme.id}: ${text} on ${background}`);
     }

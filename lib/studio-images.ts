@@ -1,6 +1,6 @@
 import { lockStudioFile, studioLockTimeout } from "./studio-file-lock.ts";
 import { prepareImageUpload, maxDecodedImagePixels } from "./image-upload";
-import { readOrigin, recordOrigin, ownsPreview } from "./studio-origin";
+import { readOrigin, studioRecord, recordOrigin, ownsPreview } from "./studio-origin";
 import { studioAssetVersion, studioCropInfo } from "./studio-crop";
 import type { PhotoAsset } from "./group-photo-parameters";
 import { cardPages } from "./card-batches";
@@ -9,14 +9,17 @@ import "server-only";
 import { studioImageUrl } from "./showcase-source.ts";
 import { inspectStudioImage, knownDamage } from "./studio-integrity.js";
 import { existsSync } from "node:fs";
-import { activeJob, changeJobs, pendingRevision, readJobs } from "./studio-jobs.ts";
+import { activeJob, reservedJob, progressFor, changeJobs, pendingRevision, readJobs } from "./studio-jobs.ts";
 import { studioFilename, studioFiles, studioFileStatus } from "./studio-file.js";
 import type { StudioCard } from "./studio-file.js";
 import { randomUUID } from "node:crypto";
 import { lstat, realpath, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { getStudioAiSettings, hasStudioKey } from "./ai-settings";
+import { studioSettingsForStyle, studioEntryDefaults } from "./ai-settings";
+import { publicPhoto, studioPhotos, studioSource } from "./studio-source";
+import { selectStudioPhoto } from "./studio-selection";
+import { studioEvidence } from "./studio-orientation";
 import { prisma } from "./prisma";
 import { getThumbnailsDir, resolveDataDir } from "./storage-paths";
 
@@ -39,6 +42,19 @@ export async function removeStudioFile(file: string | null) {
   await Promise.all(retired.map(target => unlink(target).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") console.warn("Could not clean up a retired studio image.");
   })));
+}
+
+export function studioActivity(card:StudioCard) {
+  const file=studioFile(card);
+  if (!file) return null;
+  const version=path.basename(file);
+  try {
+    const job=readJobs(studioQueueFile()).jobs.find(item=>item.version===version);
+    if (job?.state==="waiting" || job?.state==="running" || job?.state==="input") return job.state;
+    if (existsSync(file+".preview")) return "review";
+    if (job?.state==="failed") return "failed";
+  } catch { /* A damaged queue must not prevent reading a collection entry. */ }
+  return null;
 }
 
 export async function existingStudioFile(card: StudioCard) {
@@ -82,14 +98,14 @@ type PendingCard = {
   id:string; title:string; player:string; number:string; serial:string; path:string; rotation:number;
 };
 
-export async function studioInventory(settings = getStudioAiSettings(), includeBatch = false) {
+export async function studioInventory(settings = studioSettingsForStyle(), includeBatch = false) {
   const index = await studioFileIndex();
   const { files } = index;
   const damaged: {id:string; title:string}[] = [];
   const batchCards: PendingCard[] = [];
   const pending: string[] = [], previews: {id:string; title:string}[] = [];
   const queue = readJobs(studioQueueFile());
-  const active = new Set(queue.jobs.filter(activeJob).map(job => job.version));
+  const active = new Set(queue.jobs.filter(reservedJob).map(job => job.version));
   const versions = new Map<string,string>();
   const titles = new Map(queue.jobs.map(job => [job.id, ""]));
   let ready = 0, missingFront = 0;
@@ -119,18 +135,21 @@ export async function studioInventory(settings = getStudioAiSettings(), includeB
       }
     }
   }, { timeout: 30_000 });
+  const medians = new Map<string,number|null>();
   const jobs = await Promise.all(queue.jobs.map(async job => {
-    const { candidate, ...summary } = job;
+    const { candidate, token, state, id, version, reason, style, album, archive, provider, imageModel } = job;
     const filename = path.join(directory(), job.version);
     const preview = candidate && files.has(job.version+".preview") ? await fileStat(filename+".preview") : null;
     const owned = Boolean(preview && ownsPreview(job, studioAssetVersion(filename, preview), await readOrigin(filename+".preview")));
-    return { ...summary, title:titles.get(job.id) ?? "", ownsPreview: owned,
+    return { token, state, id, version, reason, style, album, archive, provider, imageModel,
+      readerModel:job.reader?.model, inputReason:job.input?.reason, progress:progressFor(queue,job,medians),
+      title:titles.get(job.id) ?? "", ownsPreview: owned,
       stale:versions.get(job.id)!==job.version || job.state==="review" && !owned };
   }));
   const revision = pendingRevision(pending.map(id => versions.get(id)!),settings);
   const { style, archive, album, imageModel, provider } = settings;
   const batch = includeBatch ? { revision, cards:batchCards, style, archive, album, imageModel, provider } : undefined;
-  return { ready, damaged, pending, revision, missingFront, review:previews.length, previews, paused:queue.paused, jobs, versions, batch };
+  return { ready, damaged, pending, revision, missingFront, input:jobs.filter(j=>j.state==="input" && !j.stale).length, review:previews.length, previews, paused:queue.paused, jobs, versions, batch };
 }
 
 export async function fileForCard(id: string) {
@@ -151,12 +170,55 @@ export async function singleStudioStatus(id: string) {
   ]);
   const queue = readJobs(studioQueueFile());
   const version = path.basename(file);
-  const job = queue.jobs.find(item => item.version === version && activeJob(item));
-  const [origin, previewOrigin] = await Promise.all([
-    accepted?.valid ? readOrigin(file) : null, candidate ? readOrigin(file+".preview") : null
+  const job = queue.jobs.find(item => item.version === version);
+  const [saved, proposed, sources] = await Promise.all([
+    accepted?.valid ? studioRecord(file) : null, candidate ? studioRecord(file+".preview") : null, studioPhotos(id)
   ]);
-  return { origin, previewOrigin, title:card.cardTitle, player:card.playerName, frontPath:card.images[0].path, frontId:card.images[0].id, rotation:card.images[0].rotation, state:job?.state, paused: Boolean(job && queue.paused && job.state==="waiting"), version, assetVersion: accepted?.version ?? null, ready: accepted?.valid === true, damaged: accepted?.valid === false, generating: Boolean(job || lock && Date.now() - lock.mtimeMs < studioLockTimeout),
-    candidate: candidate && job?.state!=="running" ? studioAssetVersion(file,candidate) : null, failure: failure && previewOrigin?.kind !== "upload" ? await readFile(file + ".error", "utf8").catch(() => "") || "generation" : null, hasKey: hasStudioKey() };
+  const origin=saved?.origin ?? null,previewOrigin=proposed?.origin ?? null;
+  const preview=candidate && job?.state!=="running" ? studioAssetVersion(file,candidate) : null;
+  const owns=Boolean(job && preview && ownsPreview(job,preview,previewOrigin));
+  const record=preview ? proposed : saved;
+  const related=preview ? owns : origin?.kind==="ai" && origin.token===job?.token;
+  const binding=record?.binding ?? (related && job?.proof && job.photo ? job : undefined);
+  const source=binding?.photo && sources.find(item=>item.version===binding.photo?.version);
+  const token=record?.origin.kind==="ai" ? record.origin.token : related ? job?.token : undefined;
+  const active=Boolean(job && activeJob(job));
+  const sourceChanged=Boolean(binding && !source);
+  const recipe=job ?? record?.binding;
+  const defaults = studioEntryDefaults();
+  return {
+    origin, previewOrigin, title:card.cardTitle, player:card.playerName,
+    frontPath:card.images[0].path, frontId:card.images[0].id, rotation:card.images[0].rotation,
+    photos:sources.map(publicPhoto), defaults,
+    photo:recipe?.photo, frame:recipe?.frame,
+    style:job?.style ?? (record?.origin.kind==="ai" ? record.origin.style : undefined), jobToken:job?.token,
+    progress:job ? progressFor(queue,job) : null, state:job?.state,
+    paused:Boolean(job && queue.paused && job.state==="waiting"), version,
+    assetVersion:accepted?.version ?? null, ready:accepted?.valid === true, damaged:accepted?.valid === false,
+    generating:Boolean(active || lock && Date.now() - lock.mtimeMs < studioLockTimeout),
+    candidate:preview, issues:owns ? job?.issues : undefined, sourceChanged,
+    evidence:token && source ? "/api/studio?id="+encodeURIComponent(id)+"&evidence="+encodeURIComponent(token) : null,
+    canRecheck:Boolean(owns && source && job?.proof && job.candidate===preview && job.stand!==undefined && !active),
+    input:job?.state==="input" ? job.input : undefined,
+    failure:failure && previewOrigin?.kind!=="upload" ? await readFile(file+".error","utf8").catch(()=>"") || "generation" : null,
+    hasKey:defaults.available.includes(defaults.style)
+  };
+}
+
+export async function readStudioEvidence(id:string,token:string) {
+  const file=await fileForCard(id);
+  if (!file) return null;
+  const preview=await fileStat(file+".preview");
+  const record=await studioRecord(preview ? file+".preview" : file);
+  const job=readJobs(studioQueueFile()).jobs.find(item=>item.id===id && item.token===token && item.version===path.basename(file));
+  if (record?.origin.kind==="ai" ? record.origin.token!==token :
+    !preview || !job || !ownsPreview(job,studioAssetVersion(file,preview),record?.origin ?? null)) return null;
+  const selection=record?.binding ?? job;
+  if (!selection?.proof || !selection.photo) return null;
+  const source=await studioSource(id,selection.photo);
+  if (!source) return null;
+  const selected=await selectStudioPhoto(source.file,selection.frame?.points,3200);
+  return studioEvidence(selected,selection.proof.angle,3200);
 }
 
 export class StudioConflictError extends Error {}
@@ -173,7 +235,7 @@ export async function uploadStudioPreview(id: string, version: string, image: Fi
   const unlock = await lockStudioFile(file);
   const temp = file + "." + randomUUID() + ".tmp";
   try {
-    if (readJobs(studioQueueFile()).jobs.some(job => job.version === version && activeJob(job))) {
+    if (readJobs(studioQueueFile()).jobs.some(job => job.version === version && reservedJob(job))) {
       throw new StudioConflictError("这张卡牌正在生成。");
     }
     if (await fileStat(file + ".preview")) throw new Error("已有待确认的新图，请先采用或放弃。");
@@ -200,6 +262,13 @@ export async function reviewStudioImage(id: string, version: string, candidate: 
     const preview = file + ".preview";
     const checkVersions = async () => {
       const [current,accepted,front] = await Promise.all([fileStat(preview),fileStat(file),fileForCard(id)]);
+      const owner=readJobs(studioQueueFile()).jobs.find(job=>job.version===version);
+      if (owner && activeJob(owner)) throw new StudioConflictError("任务进行中，请稍后再试。");
+      const proposed=await studioRecord(preview);
+      const ref=proposed?.binding?.photo ?? (owner && ownsPreview(owner,candidate,proposed?.origin ?? null) ? owner.photo : undefined);
+      if (adopt && ref && !await studioSource(id,ref)) {
+        throw new StudioConflictError("生图原照已更改，无法采用旧候选图。");
+      }
       if (front!==file) throw new StudioConflictError("首图已更改，请刷新后重试。");
       if (!current || studioAssetVersion(file,current)!==candidate ||
           (assetVersion!==undefined && (accepted ? studioAssetVersion(file,accepted) : null)!==assetVersion)) {
@@ -207,7 +276,8 @@ export async function reviewStudioImage(id: string, version: string, candidate: 
       }
     };
     await checkVersions();
-    const origin = await readOrigin(preview);
+    const record=await studioRecord(preview);
+    const origin=record?.origin ?? null;
     if (adopt) {
       const bytes = await readStudioPreview(version,true,candidate);
       if (!bytes) throw new StudioConflictError("预览已更新，请刷新后重试。");
@@ -218,7 +288,7 @@ export async function reviewStudioImage(id: string, version: string, candidate: 
       } catch { throw new Error("预览图片损坏，请放弃新图后重试。"); }
       await checkVersions();
       await rename(preview, file);
-      await recordOrigin(file, origin);
+      await recordOrigin(file,origin,record?.binding);
       await removeStudioFile(file + ".crop.json");
       await removeStudioFile(path.join(getThumbnailsDir(), "studio", path.basename(file) + ".webp"));
     } else {

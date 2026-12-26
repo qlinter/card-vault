@@ -1,6 +1,7 @@
+import type { StudioStyle, StudioRoute } from "./ai-settings-core.js";
 import type { AiProxySettings } from "./ai-proxy-core.js";
 import fs from "fs";
-import { normalizeCustom, normalizeCustomProviders, normalizeSettings, publicAiSettings, mergeAiSettings, builtInAiProviders, mapBuiltIns, builtInEnv } from "./ai-settings-core.js";
+import { normalizeCustom, normalizeCustomProviders, normalizeSettings, publicAiSettings, mergeAiSettings, studioModels, studioStyles, builtInAiProviders, mapBuiltIns, builtInEnv } from "./ai-settings-core.js";
 
 import type { CoreAiProvider, CoreAiSettings, CoreAiSettingsDraft, BuiltInAiProvider, BuiltInSettings, CoreCustomSettings, CorePublicAiSettings } from "./ai-settings-core.js";
 
@@ -83,24 +84,60 @@ function activeAiSettings(settings: CoreAiSettings): ActiveAiSettings {
   return { provider: settings.provider, ...settings[settings.provider], proxy: settings.proxy };
 }
 
-export function hasStudioKey() {
-  try { return Boolean(getStudioAiSettings().apiKey); } catch { return false; }
-}
+type ImageService = "openai" | "minimax";
+type StudioConnection = {
+  apiKey:string; provider:ImageService; source:"openai"|"minimax"|"independent"; imageBase:string;
+};
+export type StudioRuntime = StudioConnection & StudioStyle & {
+  automatic: boolean; imageModel:string; proxy: AiProxySettings;
+  reader?: StudioConnection & { model: string };
+};
 
-export function getStudioAiSettings(draft?: AiSettingsDraft["studio"]) {
-  const saved = getAiSettingsFile();
-  const { studio, openai, minimax, proxy } = draft ? mergeAiSettings(saved, { studio: draft }) : saved;
-  const { provider, automatic, style, album, archive } = studio;
+function studioConnection(saved: CoreAiSettings, provider: ImageService): StudioConnection {
+  const { studio, openai, minimax } = saved;
   const source = provider === "minimax" ? studio.minimaxKeySource : studio.keySource;
   const apiKey = provider === "minimax"
     ? (source === "independent" ? studio.minimaxApiKey : minimax.apiKey)
     : (source === "independent" ? studio.apiKey : openai.apiKey);
-  const imageModel = provider === "minimax" ? studio.minimaxModel : studio.model;
-  // Respect the saved MiniMax region without forwarding a dedicated key to a custom URL.
   const regional = /^https:\/\/(api\.minimax\.cn|api\.minimaxi\.com)(?:\/|$)/i.exec(minimax.endpoint);
   const imageBase = provider==="minimax" && regional ? "https://"+regional[1]+"/v1"
     : builtInAiProviders[provider].endpoint.replace(/\/chat\/completions$/, "");
-  return { apiKey, provider, source, imageModel, imageBase, proxy, automatic, style, album, archive };
+  return {apiKey, provider, source, imageBase};
+}
+
+function resolveStudio(saved: CoreAiSettings, style: StudioStyle["style"], route: StudioRoute): StudioRuntime {
+  const {studio,proxy}=saved;
+  const {imageProvider, readerProvider, readerModel, imageModel} = studioModels(studio,route);
+  return {
+    ...studioConnection(saved, imageProvider), style, proxy, automatic:studio.automatic, archive:studio.archive, album:studio.album,
+    imageModel,
+    reader:{...studioConnection(saved,readerProvider),model:readerModel}
+  };
+}
+
+// Connection checks and group photos use the global service. A style override
+// never changes the credentials used by those endpoints or by card recognition.
+export function getStudioAiSettings(draft?: AiSettingsDraft["studio"]): StudioRuntime {
+  const current = getAiSettingsFile();
+  const saved = draft ? mergeAiSettings(current, { studio:draft }) : current;
+  return resolveStudio(saved, saved.studio.style, {});
+}
+
+export function studioSettingsForStyle(style?: StudioStyle["style"], override?: StudioRoute): StudioRuntime {
+  const saved=getAiSettingsFile();
+  const selected = style ?? saved.studio.style;
+  return resolveStudio(saved,selected,override ?? saved.studio.routes[selected] ?? {});
+}
+
+export function studioConfigured(settings:StudioRuntime) {
+  return Boolean(settings.apiKey && (!settings.reader || settings.reader.apiKey));
+}
+
+export function studioEntryDefaults() {
+  const saved = getAiSettingsFile();
+  const { style, routes } = saved.studio;
+  const available = studioStyles.filter(id => studioConfigured(resolveStudio(saved, id, routes[id] ?? {})));
+  return { style, available };
 }
 
 export function getAiSettings(): ActiveAiSettings {

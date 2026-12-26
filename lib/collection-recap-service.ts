@@ -11,7 +11,7 @@ export const recapActivitySelect = (spec: RecapSpec) => ({
   createdAt: true, transactions: { where: { kind: {in:spec.basis === "outgoing" ? ["sale","gift_out"] : ["purchase","gift_in"]} }, select: { occurredAt: true, quantity: true } }
 } satisfies Prisma.CardSelect);
 
-export const recapCardSelect = { id: true, playerName: true, cardTitle: true, sport: true, productLine: true, isAutograph: true, grade: true, collectionStatus: true, visibility: true, createdAt: true,
+const recapCardSelect = { id: true, playerName: true, cardTitle: true, sport: true, productLine: true, isAutograph: true, grade: true, collectionStatus: true, visibility: true, createdAt: true,
   images: { take: 1, orderBy: cardImageOrder, select: { id: true, path: true, rotation: true } } } satisfies Prisma.CardSelect;
 
 export function recapWhere(spec: RecapSpec, includePrivate = true): Prisma.CardWhereInput {
@@ -21,9 +21,11 @@ export function recapWhere(spec: RecapSpec, includePrivate = true): Prisma.CardW
 // Existing supported SQLite files contain both ISO text and epoch timestamps.
 // Prisma decodes both to Date; comparing dates after decoding avoids SQLite's
 // storage-class ordering excluding one of those formats from a date predicate.
-export async function* recapBatches(spec: RecapSpec, includePrivate = true) {
+async function* recapBatches(spec: RecapSpec, includePrivate = true, ids?: string[]) {
+  const where = recapWhere(spec, includePrivate);
+  if (ids) where.id = { in: ids };
   const select = { ...recapCardSelect, ...recapActivitySelect(spec), images: false } as const;
-  for await (const batch of cardPages(page => prisma.card.findMany({ ...page, select }), recapWhere(spec, includePrivate))) {
+  for await (const batch of cardPages(page => prisma.card.findMany({ ...page, select }), where)) {
     yield batch;
     await yieldToRequests();
   }
@@ -43,19 +45,27 @@ export async function loadRecapSummary(spec: RecapSpec, includePrivate = true, n
 
 export async function recapCards(spec: RecapSpec, options: { includePrivate?: boolean; page?: number; ids?: string[]; q?: string } = {}, now = new Date()) {
   if (options.ids?.length === 0) return [];
-  const ids: string[] = [], skip = (options.page ?? 0) * 24;
+  const take = options.ids?.length ?? 24;
+  const skip = (options.page ?? 0) * take;
+  const query = options.q?.toLocaleLowerCase();
+  const ids: string[] = [];
   let matched = 0;
-  for await (const batch of recapBatches(spec, options.includePrivate ?? true)) {
+  // Only fetch the requested representatives, keeping the same scope, privacy and date checks.
+  pages: for await (const batch of recapBatches(spec, options.includePrivate, options.ids)) {
     for (const card of batch) {
-      if (!recapActivity(spec, card, now).length || (options.ids && !options.ids.includes(card.id)) || (options.q && !`${card.playerName} ${card.cardTitle}`.toLocaleLowerCase().includes(options.q.toLocaleLowerCase()))) continue;
-      if (options.ids || matched++ >= skip) ids.push(card.id);
-      if (ids.length >= (options.ids ? options.ids.length : 24)) break;
+      if (!recapActivity(spec, card, now).length) continue;
+      if (query && !`${card.playerName} ${card.cardTitle}`.toLocaleLowerCase().includes(query)) continue;
+      if (!options.ids && matched++ < skip) continue;
+      ids.push(card.id);
+      if (ids.length === take) break pages;
     }
-    if (ids.length >= (options.ids ? options.ids.length : 24)) break;
   }
   if (!ids.length) return [];
-  const cards = await prisma.card.findMany({ where: { id: { in: ids } }, select: recapCardSelect });
-  return ids.flatMap(id => { const card = cards.find(row => row.id === id); return card ? [card] : []; });
+  const cards = await prisma.card.findMany({
+    where: { ...recapWhere(spec, options.includePrivate), id: { in: ids } }, select: recapCardSelect
+  });
+  const byId = new Map(cards.map(card => [card.id, card]));
+  return (options.ids ?? ids).flatMap(id => byId.get(id) ?? []);
 }
 
 export function recapDraft(value: Record<string, unknown>, now = new Date()) {

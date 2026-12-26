@@ -1,9 +1,11 @@
 import { cardImageOrder } from "@/lib/card-image-order";
 import type { ReactNode } from "react";
-import { existingStudioFile } from "@/lib/studio-images";
+import { StudioActivity } from "@/components/studio-activity";
+import { existingStudioFile, studioActivity } from "@/lib/studio-images";
 import { CardLifecycle } from "@/components/card-lifecycle";
 import { cardLifecycle } from "@/lib/card-lifecycle";
 import { CardImageExport } from "@/components/card-image-export";
+import { StudioAlbumButton } from "@/components/studio-album-editor";
 import { collectionStatusText } from "@/lib/card-domain";
 import { UiText } from "@/components/ui-text";
 import { BackButton } from "@/components/back-button";
@@ -67,6 +69,10 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
   }
 
   const studioReady = Boolean(await existingStudioFile(card));
+  const activity=studioActivity(card);
+  const editHref=`/cards/${card.id}/edit${encodeReturnTo(returnTo)}`;
+  const studioHref=editHref+"#studio-image";
+  const imagesHref=editHref+"#archive-images";
   const tags = splitTagString(card.tags);
   const gradingLink = normalizeHttpUrl(card.gradingLink);
   const attributes = [card.isRookie && "Rookie", card.isAutograph && "签名卡", card.isPatch && "Patch/Jersey"].filter((label): label is string => Boolean(label));
@@ -80,7 +86,7 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
         </div>
         <div className="card-detail-actions">
           <BackButton href={returnHref} />
-          <a href={`/cards/${card.id}/edit${encodeReturnTo(returnTo)}`} className="btn btn-secondary"><UiText text={"编辑"} /></a>
+          <a href={editHref} className="btn btn-secondary"><UiText text={"编辑"} /></a>
           <a href={`/cards/${card.id}/delete`} className="btn btn-danger"><UiText text={"删除"} /></a>
         </div>
       </div>
@@ -90,7 +96,13 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
 
       <div className={card.images.length ? "details archive-overview" : "archive-overview"}>
         {card.images.length > 0 && <section className="panel archive-image-panel">
-          <div className="card-images-heading"><h2><UiText text="图片展示" /></h2><CardImageExport cardId={card.id} /></div>
+          <div className="card-images-heading">
+            <h2><UiText text="图片展示" /></h2>
+            <div className="cv-toolbar cv-image-actions">
+              <StudioAlbumButton id={card.id} photoCount={card.images.length} editHref={imagesHref}/>
+              <CardImageExport cardId={card.id} />
+            </div>
+          </div>
           <CardDetailGallery title={card.cardTitle} images={card.images.map(({id,path,rotation})=>({id,path,rotation}))} />
         </section>}
         <section className="panel archive-info" aria-labelledby="archive-info-title">
@@ -116,10 +128,13 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
             ["标签", tags.length ? <ul className="archive-terms">{tags.map((tag, index) => <li key={index}>{tag}</li>)}</ul> : null]
           ]} />
           <CardFacts entries={[
-            ["AI 展馆图", card.images.length > 0 ? <a href={`/cards/${card.id}/edit${encodeReturnTo(returnTo)}#studio-image`}><UiText text={studioReady ? "已生成" : "待生成"} /></a> : null],
+            ["AI 展馆图", activity ? <StudioActivity id={id} initial={activity} href={studioHref}/> : card.images.length > 0 ? <a href={studioHref}><UiText text={studioReady ? "已生成" : "待生成"} /></a> : null],
             ["公开状态", <UiText text={visibilityText(card.visibility)} />]
           ]} />
-          {card.images.length === 0 && <a className="btn btn-secondary" href={`/cards/${card.id}/edit${encodeReturnTo(returnTo)}#archive-images`}><UiText text="添加图片" /></a>}
+          {card.images.length === 0 && <div className="cv-toolbar">
+            <a className="btn btn-secondary" href={imagesHref}><UiText text="添加图片" /></a>
+            <StudioAlbumButton id={card.id} photoCount={0} editHref={imagesHref}/>
+          </div>}
         </section>
       </div>
 

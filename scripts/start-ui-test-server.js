@@ -135,6 +135,10 @@ async function startUiTestServer() {
   const env = accountTestEnvironment({
     ...process.env,
     CARD_VAULT_DATA_DIR: dataDir,
+    // Never inherit a developer's saved models or keys in the disposable UI server.
+    CARD_VAULT_AI_CONFIG_PATH: path.join(runtimeRoot,"ai-fixture.json"),
+    OPENAI_API_KEY:"", MINIMAX_API_KEY:"", DEEPSEEK_API_KEY:"",
+    CARD_VAULT_STUDIO_API_KEY:"", CARD_VAULT_STUDIO_MINIMAX_KEY:"",
     CARD_VAULT_STORAGE_CONFIG_PATH: path.join(runtimeRoot, "storage-config.json"),
     DATABASE_URL: databaseUrl(dbPath),
     XDG_CACHE_HOME: path.join(runtimeRoot, "cache"),

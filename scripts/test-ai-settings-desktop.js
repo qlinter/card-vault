@@ -2,12 +2,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron: electron, expect } = require("@playwright/test");
+const { expect } = require("@playwright/test");
+const { launchTestDesktop } = require("./test-desktop-session");
 const { initializeDatabase } = require("./database-schema");
 const { createAiConfigManager } = require("../electron/ai-config");
-const { signInTestPage } = require("./test-account-helpers");
 
-const projectRoot = path.resolve(__dirname, "..");
 const development = process.argv.includes("--development");
 const executable = development ? require("electron") : path.resolve(process.argv[2] || "dist/win-unpacked/Card Vault.exe");
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "card-vault-ai-delete-"));
@@ -22,20 +21,11 @@ async function run(locale) {
   createAiConfigManager(configPath).save({ provider: "custom", activeCustomId: "a", proxy: { mode: "direct" }, customProviders: ["a", "b"].map(id => ({
     id, name: `Fixture ${id}`, endpoint: "http://127.0.0.1:1/fixture/chat/completions", model: id
   })) });
-  const env = { ...process.env, CARD_VAULT_USER_DATA_DIR: userData, CARD_VAULT_ACCEPTANCE_MODE: "1" };
-  delete env.ELECTRON_RUN_AS_NODE;
   let desktop;
   const launch = async () => {
-    const logPath = path.join(userData, "logs", "desktop.log");
-    const offset = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8").length : 0;
-    const app = await electron.launch({ executablePath: executable, args: development ? [projectRoot] : [], env, timeout: 60000 });
+    const { app, page } = await launchTestDesktop({ executable, development, userData, signedInLocale: locale });
     desktop = app;
-    await expect.poll(() => fs.existsSync(logPath) && fs.readFileSync(logPath, "utf8").slice(offset).includes("Desktop app boot completed."), { timeout: 60000 }).toBe(true);
-    const page = await app.firstWindow();
-    await page.waitForLoadState("networkidle");
-    await signInTestPage(page);
     const origin = new URL(page.url()).origin;
-    await page.context().addCookies([{ name: "card_vault_ui_locale", value: locale, url: origin }]);
     await page.goto(origin + "/settings", { waitUntil: "networkidle" });
     await page.locator(".ai-settings-panel > button").click();
     return page;
@@ -86,14 +76,29 @@ async function run(locale) {
     await page.getByRole("combobox", { name: l("连接方式", "Connection mode"), exact: true }).selectOption("auto");
     await page.getByRole("combobox", { name: l("连接方式", "Connection mode"), exact: true }).selectOption("direct");
     const studioPanel = page.locator(".studio-configuration");
-    await page.route("**/api/studio/connection", route => route.fulfill({ json: { result:"ready",models:["fixture-image"] } }));
+    const requests=[];
+    await page.route("**/api/studio/connection",route=>{
+      const command=route.request().postDataJSON();
+      requests.push(command);
+      const listing=command.provider==="minimax" ? {models:["MiniMax-H3-Image"],readerModels:["fixture-reader"]} :
+        {models:["fixture-image","fixture-style-image"],readerModels:["fixture-openai-reader"]};
+      return route.fulfill({json:{result:"ready",...listing}});
+    });
     await studioPanel.getByRole("button",{name:l("测试连接","Test Connection"),exact:true}).click();
     await expect(studioPanel.getByRole("status")).toHaveText(l("连接测试通过。","Connection successful."));
     await studioPanel.getByRole("button",{name:l("读取模型","Load Models"),exact:true}).click();
-    await expect(studioPanel.getByRole("status")).toHaveText(l("已读取 1 个图片模型。","Found 1 image model."));
+    await expect(studioPanel.getByRole("status")).toHaveText(l("已读取 1 个读图模型、2 个生图模型。","Reading models: 1 · Image models: 2"));
     await studioPanel.getByRole("combobox",{name:l("选择图片模型","Select image model"),exact:true}).selectOption("fixture-image");
     await expect(studioPanel.getByLabel(l("图片模型","Image model"),{exact:true})).toHaveValue("fixture-image");
     await studioPanel.getByLabel(l("密钥来源", "Key source")).selectOption("independent");
+    const advanced = studioPanel.locator(".cv-routes");
+    await advanced.locator(".cv-advanced-toggle").click();
+    await advanced.getByLabel(l("判卡与核对","Reading & verification")).selectOption("minimax");
+    await studioPanel.getByRole("button",{name:l("读取模型","Load Models"),exact:true}).click();
+    await advanced.getByLabel(l("读图模型","Reading model")).selectOption("fixture-reader");
+    await advanced.getByLabel(l("生图模型","Generation model")).selectOption("fixture-style-image");
+    assert.deepEqual(requests.slice(-2).map(item=>item.provider).sort(),["minimax","openai"]);
+    await expect(advanced.locator("input[type=number]")).toHaveCount(0);
     await service.selectOption("deepseek");
     await page.getByLabel("Model", { exact: true }).fill("fixture-deepseek");
     await page.getByRole("button", { name: l("保存设置", "Save Settings"), exact: true }).and(page.locator('[data-save-section="recognition"]')).click();
@@ -101,6 +106,7 @@ async function run(locale) {
     await expect(service).toBeEnabled();
     const beforeStudioSave = await page.evaluate(() => window.cardVaultDesktop.getAiSettings());
     assert.notEqual(beforeStudioSave.studio.model, "fixture-image");
+    assert.deepEqual(beforeStudioSave.studio.routes,{});
     for (const section of ["studio", "proxy"]) {
       const save = page.locator(`[data-save-section="${section}"]`);
       await save.click();
@@ -108,6 +114,8 @@ async function run(locale) {
     }
     const saved = await page.evaluate(() => window.cardVaultDesktop.getAiSettings());
     assert.equal(saved.studio.model, "fixture-image"); assert.equal(saved.studio.keySource, "independent");
+    assert.deepEqual(saved.studio.routes.classic,{readerProvider:"minimax",readerModel:"fixture-reader",
+      imageModel:"fixture-style-image"});
     assert.equal(saved.provider, "deepseek"); assert.deepEqual(saved.customProviders, []);
     const input = page.getByLabel("Model", { exact: true });
     await input.click(); await input.press("End"); await input.pressSequentially("-after-save");
@@ -119,11 +127,17 @@ async function run(locale) {
     await expect(reopened.locator('.ai-provider-picker option[value^="custom:"]')).toHaveCount(0);
     await expect(reopened.getByLabel("Model", { exact: true })).toHaveValue("fixture-deepseek");
     await expect(reopened.getByLabel(l("图片模型", "Image model"), { exact: true })).toHaveValue("fixture-image");
+    const restored=reopened.locator(".cv-routes");
+    await restored.locator(".cv-advanced-toggle").click();
+    await expect(restored.getByLabel(l("判卡与核对","Reading & verification"))).toHaveValue("minimax");
+    await expect(restored.getByLabel(l("读图模型","Reading model"))).toHaveValue("fixture-reader");
+    await expect(restored.getByLabel(l("生图模型","Generation model"))).toHaveValue("fixture-style-image");
+    await expect(restored.locator("input[type=number]")).toHaveCount(0);
     await reopened.getByRole("button", { name: l("新增自定义 AI", "Add Custom AI"), exact: true }).click();
     const name = reopened.getByLabel(l("显示名称 *", "Display Name *"), { exact: true });
     await name.click(); await name.press("ControlOrMeta+A"); await name.pressSequentially("New editable fixture");
     await expect(name).toHaveValue("New editable fixture");
-    console.log(`AI deletion desktop passed (${locale}): cancel, Escape, stale confirmation, repeated and last deletion, typing, selectors, mocked requests, real IPC save and persistence.`);
+    console.log(`AI deletion desktop passed (${locale}): cancel, Escape, stale confirmation, repeated and last deletion, typing, selectors, mocked requests, separate style and recognition settings, real IPC save and persistence.`);
   } finally { if (desktop) await desktop.close(); }
 }
 

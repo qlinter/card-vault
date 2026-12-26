@@ -1,5 +1,5 @@
 import { toShareThemeCard } from "./share-theme-domain.ts";
-import { parseSharePresentation, sanitizeSharePresentationCards } from "./share-presentation.ts";
+import { parseSharePresentation, sanitizeSharePresentationCards, publicPresentation } from "./share-presentation.ts";
 import { storedShareSections } from "./share-sections.ts";
 import { normalizeShareTheme } from "./share-themes.ts";
 import type { ExportCard, ExportCardInput, ExportImage, ShareCollectionWithItems } from "./share-export-types.ts";
@@ -24,7 +24,7 @@ export function publicationContent(share: ShareCollectionWithItems) {
   return {
     title, subtitle, description, themeNarrative, themeHighlights, groupNotes,
     theme: normalizeShareTheme(share.theme),
-    presentation: sanitizeSharePresentationCards(parseSharePresentation(share.presentationConfig), share.items.map(item => item.cardId)),
+    presentation: publicPresentation(sanitizeSharePresentationCards(parseSharePresentation(share.presentationConfig), share.items.map(item => item.cardId))),
     sections: storedShareSections(share.sections, share.items)
   };
 }

@@ -104,12 +104,59 @@ async function main() {
         const batch = await (await load("/api/studio?batch=1")).json();
         assert.deepEqual(batch.cards.map(card=>card.id), ids);
         assert.equal(batch.revision,status.revision);
+        const revision = String(db.prepare("SELECT revision FROM DataRevision WHERE id=1").get().revision);
+        const catalog = (input, version = revision) => fetch(base + "/api/share-catalog", {
+          method: "POST", headers: { Origin: base, "Content-Type": "application/json" },
+          body: JSON.stringify({ input, revision: version })
+        });
         for (const route of ["/shares/new","/shares/large/edit"]) {
           const html = await (await load(route)).text();
-          assert.ok(!html.includes("__next_error__") && !html.includes("data-dgst=") && html.includes("Fixture " + ids.at(-1)),route);
+          assert.ok(!html.includes("__next_error__") && !html.includes("data-dgst="), route);
+          if (route === "/shares/new") {
+            assert.ok(!html.includes("Fixture large-") && !html.includes(ids.at(-1)), "new shares must not embed the directory");
+            assert.ok(Buffer.byteLength(html) < 180000, "the collapsed selector must stay bounded");
+          } else {
+            assert.ok(html.includes("Fixture " + ids[Math.min(n,1001) - 1]), "selected cards beyond 999 must load");
+            if (n > 1001) assert.ok(!html.includes("Fixture " + ids.at(-1)), "unselected cards must stay off the edit page");
+          }
+        }
+        const directory = await (await catalog("")).json();
+        assert.equal(directory.length, 1);
+        assert.equal(directory[0].sport, "Soccer");
+        assert.deepEqual([...directory[0].ids].sort(), ids);
+        const tail = ids.at(-1);
+        assert.deepEqual(await (await catalog("Fixture " + tail)).json(), [{ sport: "Soccer", ids: [tail] }]);
+        const ordered = reversed.slice(0, 48);
+        const batchResponse = await catalog(ordered);
+        assert.match(batchResponse.headers.get("cache-control"), /no-store/);
+        const batchCards = await batchResponse.json();
+        assert.deepEqual(batchCards.map(card => card.id), ordered);
+        assert.equal(batchCards[0].cardTitle, "Fixture " + tail);
+        assert.equal(batchCards[0].imagePath, "/media/front.png");
+        for (const key of ["notes", "tags", "transactions", "valuations", "purchasePrice"]) assert.ok(!(key in batchCards[0]));
+        if (n === 1000) {
+          for (const invalid of [[], [tail, tail], ids.slice(0,49), [false], "x".repeat(501), { ids: [tail] }]) {
+            assert.equal((await catalog(invalid)).status, 400);
+          }
+          assert.equal((await catalog([tail], "stale")).status, 409);
+          assert.equal((await catalog("", "stale")).status, 409);
+          assert.equal((await catalog(["missing"])).status, 409);
+          assert.equal((await catalog("x".repeat(65537))).status, 413);
         }
       }
       console.log("Large collection checked", n);
+    }
+
+    // The end of a long subject or parallel may be the only difference between two cards.
+    const prefix = "收藏系列".repeat(40);
+    const longCard = db.prepare("INSERT INTO Card(id,playerName,cardTitle,sport,parallel) VALUES(?,?,?,'Soccer',?)");
+    longCard.run("long-one", prefix + "甲", "First long group", prefix + "金");
+    longCard.run("long-two", prefix, "Second long group", prefix + "银");
+    for (const filter of [{ group: prefix + "甲" }, { q: prefix + "金" }]) {
+      const query = "?" + new URLSearchParams(filter);
+      const wall = await (await load("/showcase" + query)).text();
+      assert.ok(wall.includes("First long group") && !wall.includes("Second long group"));
+      assert.deepEqual((await (await load("/api/immersive" + query)).json()).ids, ["long-one"]);
     }
   } finally {
     db?.close();

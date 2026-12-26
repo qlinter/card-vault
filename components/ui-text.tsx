@@ -3,6 +3,12 @@
 import { createElement, Fragment, type JSX, type ReactNode } from "react";
 import { useLanguage } from "./language-provider";
 
+export function CountUnit({ count, unit }: { count: number; unit: "项" | "张" }) {
+  const { locale } = useLanguage();
+  if (locale !== "en") return unit;
+  return unit === "项" ? (count === 1 ? "item" : "items") : (count === 1 ? "card" : "cards");
+}
+
 /** User-supplied values are inserted after the application message is translated. */
 export function UiText({ text, values = [] }: { text: string; values?: ReactNode[] }) {
   const { t } = useLanguage();

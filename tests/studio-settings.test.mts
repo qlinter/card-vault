@@ -1,10 +1,10 @@
-import { extractModelIds, modelEntries } from "../lib/ai-models.ts";
+import { extractModelIds, modelEntries, studioReaderModels } from "../lib/ai-models.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { getStudioAiSettings, getAiSettings } from "../lib/ai-settings.ts";
+import { getStudioAiSettings, getAiSettings, studioSettingsForStyle } from "../lib/ai-settings.ts";
 
 test("image generation resolves only the configured source, independently of chat and vision models", t => {
   const root = mkdtempSync(path.join(os.tmpdir(), "cv-studio-settings-"));
@@ -28,6 +28,17 @@ test("image generation resolves only the configured source, independently of cha
   writeFileSync(file,JSON.stringify({studio:{provider:"minimax",minimaxKeySource:"independent",automatic:false,style:"match"}}));
   const mini=getStudioAiSettings();
   assert.equal(mini.apiKey,"mini-only");
+  writeFileSync(file,JSON.stringify({studio:{provider:"minimax",minimaxKeySource:"independent",style:"match",
+    routes:{archive:{readerProvider:"openai",readerModel:"reader-X",imageModel:"image-Y",readerPrice:.04}}}}));
+  const chosen=studioSettingsForStyle("archive");
+  assert.equal(chosen.apiKey,"mini-only");
+  assert.equal(chosen.imageModel,"image-Y");
+  assert.equal(chosen.reader?.apiKey,"fixture-shared");
+  assert.equal(chosen.reader?.model,"reader-X");
+  assert.equal("readerPrice" in chosen,false);
+  assert.equal(studioSettingsForStyle("album").reader?.apiKey,"mini-only");
+  assert.equal(getStudioAiSettings().imageModel,"MiniMax-H3-Image");
+  assert.equal(getAiSettings().provider,"deepseek");
   assert.equal(mini.style,"match");
   assert.equal(mini.automatic,false);
   assert.equal(mini.imageBase,"https://api.minimax.cn/v1");
@@ -41,4 +52,14 @@ test("model discovery keeps unique model IDs without accepting unrelated respons
   assert.deepEqual(extractModelIds(modelEntries({value:[{id:"custom-vision"}]})!),["custom-vision"]);
   assert.equal(modelEntries({message:"authentication required"}),null);
   assert.deepEqual(modelEntries({data:[]}),[]);
+});
+
+test("studio menus separate named readers from generators, audio, text-only and unsupported IDs", () => {
+  const data = [{id:"gpt-4o"},{id:"gpt-4o"},{model:"gpt-5.4-mini"},{name:"gpt-4.1"},
+    {id:"gpt-image-2"},{id:"gpt-4o-realtime-preview"},{id:"gpt-4o-transcribe"},
+    {id:"gpt-5.1",input_modalities:["text"]},{id:"gpt-4o/bad"},{id:"o3-mini",input_modalities:[]},
+    {id:"vision-xyz",architecture:{input_modalities:["image","text"]}},
+    {id:"MiniMax-M4"},{id:"MiniMax-VL-01"},{id:"MiniMax-H3-Image"},{id:"image-01"},null];
+  assert.deepEqual(studioReaderModels(data,"openai"),["gpt-4.1","gpt-4o","gpt-5.4-mini","vision-xyz"]);
+  assert.deepEqual(studioReaderModels(data,"minimax"),["MiniMax-M4","MiniMax-VL-01","vision-xyz"]);
 });

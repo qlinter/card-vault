@@ -2,11 +2,13 @@
 
 import { UiText, UiElement } from "@/components/ui-text";
 import type { FormEvent, MouseEvent } from "react";
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useState } from "react";
 import type { PersistentFormAction } from "./persistent-form";
 import { flushSync } from "react-dom";
 import type { ShareGalleryEditorPanel } from "./share-gallery-editor-types";
-import { ShareCardPicker, type ShareCardDraft, type SharePickerCard } from "@/components/share-card-picker";
+import { ShareCardPicker } from "@/components/share-card-picker";
+import { useShareCatalog } from "./use-share-catalog";
+import type { ShareCatalog, ShareCardDraft } from "@/lib/share-picker";
 import { ShareGalleryEditor } from "@/components/share-gallery-editor";
 import { ShareThemeGenerator } from "@/components/share-theme-generator";
 import { type ShareThemeField, shareThemeFields } from "@/lib/share-theme-domain";
@@ -14,7 +16,7 @@ import { useShareDraftPersistence } from "@/components/use-share-draft-persisten
 import { useShareEditorHistory } from "@/components/use-share-editor-history";
 import { useShareEditorState, type ShareEditorInitialValues } from "@/components/use-share-editor-state";
 import { useShareWizardNavigation } from "@/components/use-share-wizard-navigation";
-import { moveId, normalizeCardOrder, reorderIds, type ShareEditorSnapshot } from "@/lib/share-editor-state";
+import { addSharePick, moveId, normalizeCardOrder, reorderIds, type ShareEditorSnapshot } from "@/lib/share-editor-state";
 import { applyShareGalleryTemplate } from "@/lib/share-templates";
 import { toggleFeaturedCardId } from "@/lib/share-presentation";
 import type { ShareSectionDraft } from "@/lib/share-sections";
@@ -23,7 +25,8 @@ type ShareCollectionWizardProps = {
   action: PersistentFormAction;
   editVersion?: string;
   draftId: string;
-  cards: SharePickerCard[];
+  catalog: ShareCatalog;
+  studio: boolean;
   initialValues: ShareEditorInitialValues;
   error?: string;
 };
@@ -39,16 +42,13 @@ function safeText(value: unknown): string {
   return "";
 }
 
-export function ShareCollectionWizard({ action, editVersion, draftId, cards: catalog, initialValues, error }: ShareCollectionWizardProps) {
+export function ShareCollectionWizard({ action, editVersion, draftId, catalog, studio, initialValues, error }: ShareCollectionWizardProps) {
   const [state, submit, pending] = useActionState(action, { error: "" });
   const [activePanel, setActivePanel] = useState<ShareGalleryEditorPanel>("content");
   const [openedVersion, setOpenedVersion] = useState(editVersion ?? "");
-  const cards = useMemo(() => [...catalog].sort((a, b) => {
-    if (a.selected && b.selected) return a.sortOrder - b.sortOrder;
-    if (a.selected !== b.selected) return a.selected ? -1 : 1;
-    return a.playerName.localeCompare(b.playerName);
-  }), [catalog]);
-  const editor = useShareEditorState(cards, catalog, initialValues);
+  const source = useShareCatalog(catalog, studio);
+  const [openingValues] = useState(initialValues);
+  const editor = useShareEditorState(source.catalog.selected, source.cards, openingValues);
   const { activeStep, setActiveStep, message, setMessage, goNext, goPrevious, goToStep } = useShareWizardNavigation(steps.length, editor.selectedIds.length);
   const applySnapshot = (snapshot: ShareEditorSnapshot) => {
     editor.setSelectedIds(snapshot.selectedIds);
@@ -60,22 +60,22 @@ export function ShareCollectionWizard({ action, editVersion, draftId, cards: cat
     editor.setCoverMode(snapshot.coverMode);
   };
   const history = useShareEditorHistory(editor.currentSnapshot, applySnapshot);
-  const persistence = useShareDraftPersistence({ draftId, cards, error, baseVersion: openedVersion, onRestoreVersion: setOpenedVersion, initialSnapshot: editor.initialSnapshot, currentSnapshot: editor.currentSnapshot, applySnapshot, resetHistory: history.resetHistory });
+  const persistence = useShareDraftPersistence({ draftId, prepareDraft: source.prepareDraft, error, baseVersion: openedVersion, onRestoreVersion: setOpenedVersion, initialSnapshot: editor.initialSnapshot, currentSnapshot: editor.currentSnapshot, applySnapshot, resetHistory: history.resetHistory });
 
   function updateSelection(cardId: string, selected: boolean) {
     history.recordHistory();
     const nextIds = selected ? (editor.selectedIds.includes(cardId) ? editor.selectedIds : [...editor.selectedIds, cardId]) : editor.selectedIds.filter((id) => id !== cardId);
     editor.setSelectedIds(nextIds);
-    editor.setDrafts((current) => normalizeCardOrder(nextIds, current));
-    if (!selected) {
+    if (selected) editor.setDrafts(current => addSharePick(editor.selectedIds, cardId, current));
+    else {
       editor.setSections((current) => current.map((section) => ({ ...section, cardIds: section.cardIds.filter((id) => id !== cardId) })));
-      editor.setPresentation((current) => ({ ...current, featuredCardIds: current.featuredCardIds.filter((id) => id !== cardId) }));
+      editor.setPresentation((current) => ({ ...current, albums:current.albums?.filter(item=>item.cardId!==cardId), featuredCardIds: current.featuredCardIds.filter((id) => id !== cardId) }));
     }
   }
 
   function updateDraft(cardId: string, patch: Partial<ShareCardDraft>) {
     history.recordHistory();
-    editor.setDrafts((current) => ({ ...current, [cardId]: { sortOrder: current[cardId]?.sortOrder ?? "0", displayTitle: current[cardId]?.displayTitle ?? "", displayDescription: current[cardId]?.displayDescription ?? "", ...patch } }));
+    editor.setDrafts((current) => ({ ...current, [cardId]: { ...(current[cardId] ?? { sortOrder: "0", displayTitle: "", displayDescription: "" }), ...patch } }));
   }
 
   function updateThemeField(field: ShareThemeField, value: string) {
@@ -125,8 +125,19 @@ export function ShareCollectionWizard({ action, editVersion, draftId, cards: cat
     history.recordHistory();
     editor.setSections((current) => { const order = reorderIds(current.map((section) => section.id), activeId, targetId); const byId = new Map(current.map((section) => [section.id, section])); return order.map((id) => byId.get(id)).filter((section): section is ShareSectionDraft => Boolean(section)); });
   }
-  function reorderCard(activeId: string, targetId: string) { history.recordHistory(); const nextIds = reorderIds(editor.selectedIds, activeId, targetId); editor.setSelectedIds(nextIds); editor.setDrafts((current) => normalizeCardOrder(nextIds, current)); }
-  function moveCard(cardId: string, direction: -1 | 1) { history.recordHistory(); const nextIds = moveId(editor.selectedIds, cardId, direction); editor.setSelectedIds(nextIds); editor.setDrafts((current) => normalizeCardOrder(nextIds, current)); }
+  function applyCardOrder(ids: string[]) {
+    history.recordHistory();
+    editor.setSelectedIds(ids);
+    editor.setDrafts(current => normalizeCardOrder(ids, current));
+  }
+
+  function reorderCard(activeId: string, targetId: string) {
+    applyCardOrder(reorderIds(editor.selectedCards.map(card => card.id), activeId, targetId));
+  }
+
+  function moveCard(cardId: string, direction: -1 | 1) {
+    applyCardOrder(moveId(editor.selectedCards.map(card => card.id), cardId, direction));
+  }
   function assignSectionCard(sectionId: string, cardId: string, assigned: boolean) {
     history.recordHistory();
     editor.setSections((current) => current.map((section) => ({ ...section, cardIds: section.id === sectionId ? (assigned ? [...new Set([...section.cardIds, cardId])] : section.cardIds.filter((id) => id !== cardId)) : assigned ? section.cardIds.filter((id) => id !== cardId) : section.cardIds })));
@@ -161,12 +172,17 @@ export function ShareCollectionWizard({ action, editVersion, draftId, cards: cat
     <input type="hidden" name="editVersion" value={openedVersion} />
     <input type="hidden" name="draftSubmissionId" />
     {editor.selectedIds.map((cardId) => <input key={cardId} type="hidden" name="cardIds" value={cardId} />)}
+    <input type="hidden" name="albumsJson" value={JSON.stringify(editor.presentation.albums ?? [])}/>
     <input type="hidden" name="templateId" value={editor.presentation.templateId} /><input type="hidden" name="layout" value={editor.presentation.layout} /><input type="hidden" name="backgroundPositionX" value={editor.presentation.backgroundPosition.x} /><input type="hidden" name="backgroundPositionY" value={editor.presentation.backgroundPosition.y} /><input type="hidden" name="panelOpacity" value={editor.presentation.panelOpacity} /><input type="hidden" name="typography" value={editor.presentation.typography} /><input type="hidden" name="density" value={editor.presentation.density} /><input type="hidden" name="imageFit" value={editor.presentation.imageFit} /><input type="hidden" name="textScale" value={editor.presentation.textScale} /><input type="hidden" name="featuredCardIdsJson" value={JSON.stringify(editor.presentation.featuredCardIds)} /><input type="hidden" name="sectionsJson" value={JSON.stringify(editor.sections)} />
     {activeStep === 0 && feedback ? <p className="note-error" role="alert"><UiText text={feedback} /></p> : null}
+    {persistence.draftLoadFailed && <div className="note-error" role="alert">
+      <UiText text={persistence.draftStatus} />{" "}
+      <button type="button" className="btn btn-secondary" onClick={persistence.retryDraft}><UiText text="重试" /></button>
+    </div>}
     {persistence.recoverableDraft ? <section className="panel share-draft-recovery" role="status"><div><strong><UiText text={"检测到未完成的本机草稿"} /></strong><p className="muted"><UiText text={persistence.draftStatus} /><UiText text={"，恢复后仍可使用撤销返回当前已保存内容。"} /></p></div><div><button type="button" className="btn btn-primary" onClick={persistence.restoreDraft}><UiText text={"恢复草稿"} /></button><button type="button" className="btn btn-secondary" onClick={persistence.discardDraft}><UiText text={"放弃草稿"} /></button></div></section> : null}
     <div className={activeStep === 1 ? "share-wizard-header panel is-preview" : "share-wizard-header panel"}><UiElement as="div" uiAttributes={["aria-label"]} className="share-wizard-steps" aria-label="分享集创建步骤">{steps.map((step) => <button key={step.id} type="button" className={`share-wizard-step${activeStep === step.id ? " active" : ""}`} aria-current={activeStep === step.id ? "step" : undefined} onClick={(event) => { event.preventDefault(); goToStep(step.id); }}><span>{step.id + 1}</span><UiText text={step.title} /></button>)}</UiElement><div className="share-wizard-actions">{activeStep < steps.length - 1 ? <button type="button" className="btn btn-primary" onClick={handleNextClick}><UiText text={"下一步"} /></button> : null}<a href="/shares" className="btn btn-secondary"><UiText text={"返回分享"} /></a></div></div>
-    <div className={activeStep === 0 ? "" : "share-step-hidden"}><ShareCardPicker cards={cards} selectedIds={editor.selectedIds} drafts={editor.drafts} onSelectionChange={updateSelection} onDraftChange={updateDraft} /></div>
-    <div className={activeStep === 1 ? "" : "share-step-hidden"}><details className="share-ai-assistance"><summary><UiText text="AI 文案辅助（可选）" /></summary><ShareThemeGenerator cards={editor.selectedAiCards} currentValues={editor.themeValues} onApplySuggestion={applySuggestion} /></details></div>
+    <div className={activeStep === 0 ? "" : "share-step-hidden"}><ShareCardPicker source={source} selectedIds={editor.selectedIds} drafts={editor.drafts} onSelectionChange={updateSelection} onDraftChange={updateDraft} /></div>
+    <div className={activeStep === 1 ? "" : "share-step-hidden"}><details className="share-ai-assistance"><summary><UiText text="AI 文案辅助（可选）" /></summary><ShareThemeGenerator cards={editor.selectedCards} currentValues={editor.themeValues} onApplySuggestion={applySuggestion} /></details></div>
     <div className={activeStep === 1 ? "" : "share-step-hidden"}><ShareGalleryEditor activePanel={activePanel} setActivePanel={setActivePanel} theme={editor.theme} presentation={editor.presentation} values={editor.themeValues} sections={editor.sections} cards={editor.selectedCards} drafts={editor.drafts} coverMode={editor.coverMode} initialCoverImagePath={editor.initialCoverImagePath} initialBackgroundImagePath={editor.initialBackgroundImagePath} canUndo={history.canUndo} canRedo={history.canRedo} draftStatus={persistence.draftStatus} onUndo={history.undo} onRedo={history.redo} onThemeChange={(nextTheme) => { history.recordHistory(); editor.setTheme(nextTheme); }} onPresentationChange={(updater) => { history.recordHistory(); editor.setPresentation(updater); }} onFeaturedCardChange={changeFeaturedCard} onTemplateApply={(templateId) => { history.recordHistory(); editor.setPresentation(applyShareGalleryTemplate(editor.presentation, templateId)); }} onThemeFieldChange={updateThemeField} onCoverModeChange={(mode) => { history.recordHistory(); editor.setCoverMode(mode); }} onAddSection={addSection} onUpdateSection={updateSection} onRemoveSection={removeSection} onMoveSection={moveSection} onReorderSection={reorderSection} onAssignSectionCard={assignSectionCard} onDraftChange={updateDraft} onMoveCard={moveCard} onReorderCard={reorderCard} /></div>
     {activeStep === 1 ? <div className="share-form-actions">
       {feedback ? <p role="alert" className="note-error"><UiText text={feedback} /></p> : null}

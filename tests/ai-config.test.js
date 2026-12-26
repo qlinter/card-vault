@@ -223,7 +223,7 @@ test("unreadable legacy Azure credentials migrate without losing their original 
 test("studio inherits by default and preserves encrypted independent credentials across provider switches", t => {
   const { configPath, manager } = testConfig(t);
   const old = manager.save({ openai: { apiKey: "fixture-chat" } });
-  assert.deepEqual(old.studio, { provider:"openai",style:"classic",album:"ivory",archive:"navy",automatic:true,
+  assert.deepEqual(old.studio, { routes:{}, provider:"openai",style:"classic",album:"ivory",archive:"navy",automatic:true,
     minimaxKeySource:"minimax",minimaxModel:"MiniMax-H3-Image",hasMinimaxApiKey:false, keySource: "openai", model: "gpt-image-2", hasApiKey: false });
   manager.save({ studio: { keySource: "independent", model: "fixture-image", apiKey: "fixture-studio" } });
   const changed = manager.save({ provider: "deepseek", openai: { model: "other-chat" } });
@@ -235,6 +235,10 @@ test("studio inherits by default and preserves encrypted independent credentials
   const mini=manager.save({studio:{provider:"minimax",minimaxKeySource:"independent",minimaxApiKey:"fixture-mini-image",style:"archive",archive:"wine",automatic:false}});
   assert.equal(mini.studio.hasMinimaxApiKey,true);
   assert.equal(mini.studio.automatic,false);
+  const routes={album:{readerProvider:"openai",imageModel:"test-model"},archive:{imageProvider:"minimax"}};
+  const advanced=manager.save({studio:{routes:{...routes,album:{...routes.album,readerPrice:0,imagePrice:.8},alien:{readerModel:"ignored"}}}});
+  assert.deepEqual(advanced.studio.routes,routes);
+  assert.deepEqual(manager.save({studio:{style:"album"}}).studio.routes,routes);
   assert.equal(mini.studio.archive,"wine");
   assert.equal(manager.getRuntimeEnv().CARD_VAULT_STUDIO_MINIMAX_KEY,"fixture-mini-image");
   assert.ok(!fs.readFileSync(configPath,"utf8").includes("fixture-mini-image"));

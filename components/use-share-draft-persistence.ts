@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { parseShareEditorDraft, shareEditorDraftVersion, snapshotsEqual, type ShareEditorDraft, type ShareEditorSnapshot } from "@/lib/share-editor-state";
-import type { SharePickerCard } from "@/components/share-card-picker";
+import { shareEditorDraftVersion, snapshotsEqual, type ShareEditorDraft, type ShareEditorSnapshot } from "@/lib/share-editor-state";
 import { shareDraftStorageKey } from "@/lib/share-draft-storage";
 
 function readLocalDraft(key: string): { available: boolean; value: string | null } {
@@ -29,12 +28,15 @@ function removeLocalDraft(key: string): boolean {
   }
 }
 
-export function useShareDraftPersistence({ draftId, cards, error, baseVersion, onRestoreVersion, initialSnapshot, currentSnapshot, applySnapshot, resetHistory }: { draftId: string; cards: SharePickerCard[]; error?: string; baseVersion?: string; onRestoreVersion?: (version: string) => void; initialSnapshot: ShareEditorSnapshot; currentSnapshot: ShareEditorSnapshot; applySnapshot: (snapshot: ShareEditorSnapshot) => void; resetHistory: (snapshot: ShareEditorSnapshot) => void }) {
+export function useShareDraftPersistence({ draftId, prepareDraft, error, baseVersion, onRestoreVersion, initialSnapshot, currentSnapshot, applySnapshot, resetHistory }: { draftId: string; prepareDraft: (stored: string, signal: AbortSignal) => Promise<ShareEditorDraft | null>; error?: string; baseVersion?: string; onRestoreVersion?: (version: string) => void; initialSnapshot: ShareEditorSnapshot; currentSnapshot: ShareEditorSnapshot; applySnapshot: (snapshot: ShareEditorSnapshot) => void; resetHistory: (snapshot: ShareEditorSnapshot) => void }) {
   const draftStorageKey = shareDraftStorageKey(draftId);
   const submittedStorageKey = `${draftStorageKey}:submitted`;
   const [recoverableDraft, setRecoverableDraft] = useState<ShareEditorDraft | null>(null);
   const [draftPersistenceEnabled, setDraftPersistenceEnabled] = useState(false);
   const [draftStatus, setDraftStatus] = useState("正在检查本机草稿...");
+  const [draftLoadFailed, setDraftLoadFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const written = useRef(false);
   const submittedSnapshot = useRef<ShareEditorSnapshot | null>(null);
 
   useEffect(() => {
@@ -54,24 +56,50 @@ export function useShareDraftPersistence({ draftId, cards, error, baseVersion, o
       return;
     }
     const stored = storedRecord.value;
-    const parsed = stored ? parseShareEditorDraft(stored, cards.map((card) => card.id)) : null;
-    if (parsed && !snapshotsEqual(parsed.snapshot, initialSnapshot)) {
-      setRecoverableDraft(parsed); setDraftStatus(`发现 ${new Date(parsed.savedAt).toLocaleString()} 的本机草稿`); return;
+    if (!stored) {
+      setDraftPersistenceEnabled(true); setDraftStatus("");
+      return;
     }
-    if (stored) removeLocalDraft(draftStorageKey);
-    setDraftPersistenceEnabled(true); setDraftStatus("本机草稿已启用");
-  }, [cards, draftStorageKey, error, initialSnapshot, submittedStorageKey]);
+    const controller = new AbortController();
+    prepareDraft(stored, controller.signal).then(parsed => {
+      if (controller.signal.aborted) return;
+      if (parsed && !snapshotsEqual(parsed.snapshot, initialSnapshot)) {
+        setRecoverableDraft(parsed);
+        setDraftStatus(`发现 ${new Date(parsed.savedAt).toLocaleString()} 的本机草稿`);
+        return;
+      }
+      if (readLocalDraft(draftStorageKey).value === stored) removeLocalDraft(draftStorageKey);
+      setDraftPersistenceEnabled(true); setDraftStatus("");
+    }).catch(() => {
+      if (controller.signal.aborted) return;
+      // An interrupted catalog read is not a reason to overwrite or discard a draft.
+      setDraftLoadFailed(true);
+      setDraftStatus("无法核对草稿中的卡牌，原草稿已保留。");
+    });
+    return () => controller.abort();
+  }, [attempt, prepareDraft, draftStorageKey, error, initialSnapshot, submittedStorageKey]);
 
   useEffect(() => {
     if (!draftPersistenceEnabled || recoverableDraft) return;
-    const timeout = window.setTimeout(() => {
-      if (submittedSnapshot.current === currentSnapshot) return;
+    let pending = true;
+    function persist() {
+      if (!pending || submittedSnapshot.current === currentSnapshot) return;
+      pending = false;
+      if (!written.current && snapshotsEqual(currentSnapshot, initialSnapshot)) return;
       const saved = writeLocalDraft(draftStorageKey, JSON.stringify({ version: shareEditorDraftVersion, baseVersion, savedAt: new Date().toISOString(), snapshot: currentSnapshot } satisfies ShareEditorDraft));
+      written.current = saved;
       setDraftStatus(saved ? "草稿已自动保存到本机" : "无法将草稿自动保存到本机");
       if (!saved) setDraftPersistenceEnabled(false);
-    }, 500);
-    return () => window.clearTimeout(timeout);
-  }, [baseVersion, currentSnapshot, draftPersistenceEnabled, draftStorageKey, recoverableDraft]);
+    }
+    // A reload can happen before the typing debounce ends. Save the latest
+    // order, field edits and album selections once, before the page is hidden.
+    const timeout = window.setTimeout(persist, 500);
+    window.addEventListener("pagehide", persist);
+    return () => {
+      window.clearTimeout(timeout);
+      window.removeEventListener("pagehide", persist);
+    };
+  }, [baseVersion, currentSnapshot, draftPersistenceEnabled, draftStorageKey, initialSnapshot, recoverableDraft]);
 
   function restoreDraft() {
     if (!recoverableDraft) return;
@@ -94,5 +122,10 @@ export function useShareDraftPersistence({ draftId, cards, error, baseVersion, o
     writeLocalDraft(submittedStorageKey, JSON.stringify({ token, draft }));
     return token;
   }
-  return { recoverableDraft, draftStatus, restoreDraft, discardDraft, markSubmitted };
+  function retryDraft() {
+    setDraftLoadFailed(false);
+    setAttempt(value => value + 1);
+  }
+
+  return { recoverableDraft, draftStatus, restoreDraft, discardDraft, markSubmitted, draftLoadFailed, retryDraft };
 }

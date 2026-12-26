@@ -1,3 +1,4 @@
+import { studioEntryDefaults } from "@/lib/ai-settings";
 import Link from "next/link";
 import { UiText } from "@/components/ui-text";
 import { CreateCardForm } from "@/components/create-card-form";
@@ -73,7 +74,9 @@ export default async function NewCardPage({ searchParams }: NewCardPageProps) {
         initialValues={initialValues}
         initialDraftId={draft?.id} initialDraftVersion={draft?.version}
         initialQueueRotations={draft?.queuedImageRotations}
+        studioDefaults={studioEntryDefaults()} initialStudioEntry={draft?.studioEntry}
         initialImages={draft?.images ?? []} initialFrontChoice={draft?.frontChoice}
+        previousStudio={success==="created" ? normalizeCardEntryId(toScalar(query.studio)) : undefined}
         initialMessage={initialMessage}
         recentDrafts={recentDrafts}
         queueItem={queueItem}

@@ -1,5 +1,5 @@
 import { CollectionViewProvider } from "@/components/view-mode-toggle";
-import { UiText } from "@/components/ui-text";
+import { CountUnit, UiText } from "@/components/ui-text";
 import { portfolioFilterFields } from "@/lib/portfolio-analysis-scope";
 import { FilterBar } from "@/components/filter-bar";
 import { HomeCardGrid } from "@/components/home-card-grid";
@@ -32,7 +32,7 @@ export default async function Home({ searchParams }: HomeProps) {
   return (
     <CollectionViewProvider scope="home"><div className="page home-page">
       <header className="collection-summary">
-        <h1><UiText text="收藏" /><span>{totalCount} <UiText text="项" /></span></h1>
+        <h1><UiText text="收藏" /><span>{totalCount} <CountUnit count={totalCount} unit="项" /></span></h1>
         {valuation !== null && (
           <div className="collection-value">
             <HomeValuation amount={valuation} />

@@ -50,7 +50,7 @@ export const appThemes = [
     neutralRgb: "202, 220, 237", surfaceRgb: "21, 35, 50", shade: "rgba(8, 16, 27, .20)", scheme: "dark"
   }) },
   { id: "archive", name: { zh: "暖纸档案", en: "Warm Archive" }, background: "/app-themes/archive.webp", tokens: paletteTokens({
-    ink: "#392f27", slate: "#55483c", muted: "#776553", surface: "#fffcf5", soft: "#f2ebdf", canvas: "#eee5d6",
+    ink: "#392f27", slate: "#55483c", muted: "#705e4c", surface: "#fffcf5", soft: "#f2ebdf", canvas: "#eee5d6",
     accent: "#886034", accentHover: "#704b26", onAccent: "#ffffff", teal: "#596b50", cyan: "#839879",
     positive: "#486b3e", negative: "#b04136", warning: "#86601d", blue: "#516e96", purple: "#896192",
     neutralRgb: "57, 47, 39", surfaceRgb: "255, 252, 245", shade: "rgba(250, 242, 227, .15)", scheme: "light"

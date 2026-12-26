@@ -30,12 +30,21 @@ function installFixture(root) {
     const mode = fs.readFileSync(path.join(root, "scenario"), "utf8");
     if (target.pathname.endsWith("/chat/completions")) {
       const inspection = String(init.body).includes("four possible rotations");
-      if (!inspection) assert.ok(fs.readdirSync(path.join(root,"studio-images")).some(name=>name.endsWith(".checking")));
+      fs.appendFileSync(path.join(root,"reads"),[mode,inspection?"inspect":"verify",JSON.parse(init.body).model].join(":")+"\n");
+      if (mode==="read-drop") throw new Error("Reading lost",{cause:{code:"ECONNRESET"}});
+      if (mode==="read-invalid") return Response.json({choices:[{message:{content:"not JSON"}}]});
+      if (!inspection && !["trial","reverify"].includes(mode))
+        assert.ok(fs.readdirSync(path.join(root,"studio-images")).some(name=>name.endsWith(".checking")));
       if (!inspection && mode==="check-limit") return Response.json({error:{code:"insufficient_quota"}},{status:429});
+      const firstInBatch=mode==="split" && fs.readFileSync(path.join(root,"reads"),"utf8").split("split:inspect:").length===2;
       const result = inspection
-        ? {presence:"present", layout:"portrait", packaging:mode==="unsure" ? undefined : "bare", view:0}
+        ? firstInBatch || mode==="multiple" ? {presence:"multiple",cardCount:2,boxes:[[.05,.15,.45,.75],[.55,.15,.95,.75]]}
+        : {presence:mode==="blur" ? "unclear" : "present",layout:"portrait",box:[.03,.02,.96,.97],
+           packaging:mode==="unsure" ? undefined : "bare", view:mode==="turn" ? 1 : 0,
+           ambiguous:mode==="angle",clipped:mode==="clipped"}
         : {identity:"ok", orientation:"ok", packaging:"ok", label:mode==="label" ? "changed" : "ok",
-          edges:"ok", print:"ok", foreign:"ok", support:"ok"};
+          serial:mode==="serial"?"changed":"ok",autograph:"ok",patch:"ok",edges:"ok", print:"ok", foreign:"ok", support:"ok",
+          regions:{serial:{original:[.1,.1,.2,.2],candidate:[.2,.2,.4,.4],confidence:"high"}}};
       return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
     }
     assert.equal(target.pathname, "/v1/images/edits");
@@ -85,6 +94,8 @@ async function main() {
       const response=await fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
       assert.equal(response.status,200,await response.text());
     };
+    const send=body=>fetch(api,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const reads=()=>fs.readFileSync(path.join(root,"reads"),"utf8").trim().split("\n");
     const scenario=mode=>fs.writeFileSync(path.join(root,"scenario"),mode);
     const edits=()=>fs.readFileSync(path.join(root,"edits"),"utf8").trim().split("\n");
     async function wait(check) {
@@ -106,8 +117,8 @@ async function main() {
     const mini={provider:"minimax",source:"independent",action:"models"};
     const originalSettings=fs.readFileSync(config);
     assert.deepEqual(await lookup({...shared,action:"test"}),{result:"ready"});
-    assert.deepEqual(await lookup({...shared,action:"models"}),{result:"ready",models:["gpt-image-1.5","gpt-image-2"]});
-    assert.deepEqual(await lookup({...mini,key:"mini-draft"}),{result:"ready",models:["MiniMax-H3-Image-Highspeed"]});
+    assert.deepEqual(await lookup({...shared,action:"models"}),{result:"ready",models:["gpt-image-1.5","gpt-image-2"],readerModels:["gpt-5.4-mini"]});
+    assert.deepEqual(await lookup({...mini,key:"mini-draft"}),{result:"ready",models:["MiniMax-H3-Image-Highspeed"],readerModels:["MiniMax-M4"]});
     assert.deepEqual(await lookup({...mini,key:"invalid-draft"},502),{result:"access"});
     assert.deepEqual(await lookup({...mini,key:"limited-draft"},502),{result:"limit"});
     assert.deepEqual(await lookup({...mini,key:"malformed"},502),{result:"invalid"});
@@ -207,7 +218,7 @@ async function main() {
       scenario(mode);
       await post({action:"missing"});
       await wait(idle);
-      assert.equal(edits().filter(item=>item===mode).length,mode==="dns"?2:1);
+      assert.equal(edits().filter(item=>item===mode).length,1);
     }
     scenario("changed");
     await post({action:"missing"});
@@ -227,12 +238,25 @@ async function main() {
     assert.equal(edits().length,beforeStrict,"An unclear front must skip editing when requested");
     await post({action:"missing"});
     const unsure=await wait(idle);
-    assert.equal(unsure.review,1);
+    // An uncertain holder stops before charging, and only the exact prompt may resume it.
+    assert.equal(unsure.input,1);
+    assert.equal(unsure.review,0);
     assert.equal(unsure.ready,1);
     assert.deepEqual(unsure.pending,[]);
+    assert.equal(edits().length,beforeStrict);
+    const pending=await get("a");
+    assert.equal(pending.input.reason,"holder");
+    const confirm={id:"a",version:pending.version,action:"confirm",token:pending.jobToken,inputToken:pending.input.token,photo:pending.photo,frame:{}};
+    assert.equal((await send({...confirm,action:"second-look"})).status,400);
+    assert.equal((await send({...confirm,inputToken:"expired"})).status,409);
+    await post(confirm);
+    assert.equal((await send(confirm)).status,409);
+    await wait(idle);
     const uncertain=await get("a");
+    assert.equal(uncertain.jobToken,pending.jobToken);
     assert.equal(uncertain.failure,"uncertain subject");
     assert.ok(uncertain.candidate);
+    assert.equal(edits().length,beforeStrict+1);
     await post({action:"discard",id:"a",version:uncertain.version,candidate:uncertain.candidate});
     scenario("dropped");
     await post({action:"missing"});
@@ -273,16 +297,24 @@ async function main() {
     fs.writeFileSync(accepted,uploaded);
     assert.equal((await get("a")).origin.kind,"upload");
     const {appendCardFields, appendServerActionFields}=require("./test-card-flow");
-    async function enterCard(automatic) {
+    let entryNumber=0;
+    async function enterCard(automatic,entry,back=false) {
+      entryNumber++;
       fs.writeFileSync(config,JSON.stringify({studio:{style:"classic",automatic}}));
       const form=new FormData();
       const page=await fetch(base+"/cards/new");
       appendServerActionFields(form,await page.text());
-      appendCardFields(form,{playerName:"Private archive identity",cardTitle:"Non-public title "+automatic,grade:"9",description:"private"});
-      form.set("certNumber","EXAMPLE-"+automatic);
+      appendCardFields(form,{playerName:"Private archive identity",cardTitle:"Non-public title "+entryNumber,grade:"9",description:"private"});
+      form.set("certNumber","EXAMPLE-"+entryNumber);
       form.set("saveIntent","view");
       form.set("frontChoice","new:0");
       form.set("images",new Blob([fs.readFileSync(path.join(root,"uploads","card.png"))],{type:"image/png"}),"front.png");
+      if (entry) form.set("studioEntry",JSON.stringify(entry));
+      if (back) {
+        const bytes=await sharp({create:{width:460,height:340,channels:3,background:"#873829"}}).png().toBuffer();
+        form.append("images",new Blob([bytes],{type:"image/png"}),"back.png");
+        form.set("newImageRotations","[0,90]");
+      }
       const saved=await fetch(base+"/cards/new",{method:"POST",body:form,redirect:"manual"});
       assert.equal(saved.status,303);
       const id=saved.headers.get("location").match(/^\/cards\/([^?]+)\?success=created/)[1];
@@ -304,6 +336,19 @@ async function main() {
     const waiting=switched.jobs.find(job=>job.id===disabled);
     assert.equal(waiting.state,"waiting");
     assert.equal(waiting.reason,"settings");
+    // Upgrade an older waiting job. A new per-style reader is not the one
+    // that the owner approved, even if the generator itself did not change.
+    const legacyPath=path.join(root,"studio-queue.json");
+    const legacy=JSON.parse(fs.readFileSync(legacyPath,"utf8"));
+    const previousJob=legacy.jobs.find(job=>job.id===disabled);
+    delete previousJob.reader;
+    fs.writeFileSync(legacyPath,JSON.stringify(legacy));
+    const oldReads=reads().length;
+    fs.writeFileSync(config,JSON.stringify({studio:{routes:{[previousJob.style]:{readerModel:"changed-reader"}}}}));
+    await post({action:"resume"});
+    const pausedLegacy=await wait(state=>state.paused);
+    assert.equal(pausedLegacy.jobs.find(job=>job.id===disabled).reason,"settings");
+    assert.equal(reads().length,oldReads);
     fs.writeFileSync(config,JSON.stringify({studio:{style:"album"}}));
     await post({action:"resume"});
     await wait(idle);
@@ -337,7 +382,179 @@ async function main() {
     assert.deepEqual(fs.readFileSync(file),original);
     await post({...choice,action:"discard"});
     assert.equal((await get(automatic)).candidate,null);
-    console.log("Studio passed: model reads, credentials, cancellation, selective batches, stale reviews, entry, service switch, pause, quota, batch revision, review, retry safety, changed front, recovery and corrupt preview.");
+    // Per-entry preferences are independent of the default, front and recognition.
+    const startCalls=reads().length;
+    scenario("per-entry");
+    const only=await enterCard(true,{mode:"skip"});
+    assert.equal((await get(only)).jobToken,undefined);
+    assert.equal(reads().length,startCalls);
+    const picked=await enterCard(false,{mode:"generate",style:"archive",source:"new:1",frame:{rotation:0}},true);
+    await wait(idle);
+    const pickedStatus=await get(picked);
+    assert.equal(pickedStatus.ready,true);
+    assert.equal(pickedStatus.origin.style,"archive");
+    assert.equal(pickedStatus.frontId,pickedStatus.photos[0].id);
+    assert.equal(pickedStatus.photo.id,pickedStatus.photos[1].id);
+    assert.equal(pickedStatus.photos[1].rotation,90);
+    const proof=await fetch(base+pickedStatus.evidence);
+    assert.equal(proof.status,200);
+    const evidenceMeta=await sharp(Buffer.from(await proof.arrayBuffer())).metadata();
+    assert.ok(evidenceMeta.width>evidenceMeta.height,"Explicit zero must override the stored rotation");
+    const originalFile=path.join(root,"studio-images",pickedStatus.version);
+    const sourceBytes=fs.readFileSync(originalFile);
+    const same={id:picked,version:pickedStatus.version,photo:pickedStatus.photo,frame:pickedStatus.frame};
+    scenario("serial");
+    const count=reads().filter(x=>x.includes(":inspect:")).length;
+    await post({...same,action:"redo",style:"match"});
+    await wait(idle);
+    assert.equal(reads().filter(x=>x.includes(":inspect:")).length,count);
+    const flaggedSerial=await get(picked);
+    assert.equal(flaggedSerial.failure,"mismatch serial");
+    assert.equal(flaggedSerial.issues[0].field,"serial");
+    assert.deepEqual(flaggedSerial.issues[0].candidate,[.2,.2,.4,.4]);
+    assert.deepEqual(fs.readFileSync(originalFile),sourceBytes);
+    assert.ok(flaggedSerial.canRecheck);
+    const recheck={id:picked,action:"recheck",version:pickedStatus.version,candidate:flaggedSerial.candidate,token:flaggedSerial.jobToken};
+    assert.equal((await send(recheck)).status,400);
+    scenario("reverify");
+    const beforeReview=edits().length;
+    await post({...recheck,acceptCost:true});
+    await wait(idle);
+    const verified=await get(picked);
+    assert.equal(verified.failure,null);
+    assert.equal(verified.jobToken,flaggedSerial.jobToken);
+    assert.equal(verified.candidate,flaggedSerial.candidate);
+    assert.equal(edits().length,beforeReview);
+    assert.deepEqual(fs.readFileSync(originalFile),sourceBytes);
+    await post({...recheck,action:"discard"});
+    const retained=await get(picked);
+    assert.equal(retained.photo.id,pickedStatus.photo.id);
+    assert.equal(retained.frame.rotation,0);
+    assert.equal(retained.style,"archive");
+    assert.equal(retained.evidence,pickedStatus.evidence);
+    assert.equal((await fetch(base+retained.evidence)).status,200);
+    // Network/parse errors are never followed by an extra reading or a paid edit.
+    for (const mode of ["read-drop","read-invalid"]) {
+      scenario(mode);
+      const info=await get(only);
+      await post({id:only,version:info.version});
+      await wait(idle);
+      assert.equal(reads().filter(x=>x.startsWith(mode+":")).length,1);
+      assert.equal(edits().length,beforeReview);
+      assert.equal((await get(only)).failure,"inspection");
+    }
+    const normal=await enterCard(false,{mode:"skip"});
+    scenario("split");
+    await post({action:"selected",revision:(await get()).revision,ids:[only,normal]});
+    const split=await wait(idle);
+    const held=split.jobs.find(j=>[only,normal].includes(j.id) && j.state==="input");
+    assert.ok(held);
+    assert.equal(split.jobs.filter(j=>[only,normal].includes(j.id) && j.state==="done").length,1);
+    const multi=await get(held.id);
+    assert.equal(multi.input.reason,"multiple");
+    assert.equal(multi.input.regions.length,2);
+    const resume={id:held.id,version:multi.version,token:held.token,action:"confirm",inputToken:multi.input.token,photo:multi.photo,frame:{}};
+    assert.equal((await send(resume)).status,409);
+    scenario("turn");
+    await post({...resume,frame:{points:multi.input.regions[0],rotation:0}});
+    await wait(idle);
+    assert.equal((await get(held.id)).ready,true);
+    assert.equal(reads().filter(x=>x.startsWith("turn:inspect")).length,1);
+    assert.equal(edits().filter(x=>x==="split").length,1);
+    const uncertainAngle=await enterCard(false,{mode:"skip"});
+    scenario("angle");
+    await post({id:uncertainAngle,version:(await get(uncertainAngle)).version});
+    await wait(idle);
+    const blockedAngle=await get(uncertainAngle);
+    assert.equal(blockedAngle.input.reason,"angle");
+    assert.equal(edits().filter(x=>x==="angle").length,0);
+    const lock={id:uncertainAngle,version:blockedAngle.version,token:blockedAngle.jobToken,action:"confirm",
+      inputToken:blockedAngle.input.token,photo:blockedAngle.photo,frame:{}};
+    assert.equal((await send(lock)).status,409);
+    await post({...lock,frame:{rotation:0}});
+    await wait(idle);
+    assert.equal((await get(uncertainAngle)).ready,true);
+    assert.equal(edits().filter(x=>x==="angle").length,1);
+    assert.equal((await send({...lock,frame:{rotation:0}})).status,409);
+
+    const extra=await enterCard(false,{mode:"skip"});
+    scenario("clipped");
+    await post({id:extra,version:(await get(extra)).version});
+    await wait(idle);
+    const clipped=await get(extra);
+    assert.equal(clipped.input.reason,"edges");
+    const second={id:extra,version:clipped.version,action:"second-look",token:clipped.jobToken,inputToken:clipped.input.token,photo:clipped.photo,frame:{},acceptCost:true};
+    assert.equal((await send({...second,acceptCost:false})).status,400);
+    await post(second);
+    await wait(idle);
+    const checked=await get(extra);
+    assert.equal(checked.input.canCheckAgain,false);
+    assert.equal((await send({...second,inputToken:checked.input.token})).status,409);
+    assert.equal(reads().filter(x=>x.startsWith("clipped:inspect")).length,2);
+    assert.equal(edits().filter(x=>x==="clipped").length,0);
+    await post({action:"cancel",token:clipped.jobToken});
+    // A quote is free, single-use, invalid after a settings change, and never touches the queue or accepted image.
+    scenario("trial");
+    const trialApi=api+"/trial";
+    const trialPost=body=>fetch(trialApi,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const quoteBody={...same,action:"quote",style:"album",archive:"navy",album:"slate",route:{imageModel:"gpt-image-1.5"}};
+    const originalJobs=fs.readFileSync(queueFile);
+    const beforeQuote=reads().length;
+    assert.equal((await trialPost({...quoteBody,padding:"x".repeat(8192)})).status,413);
+    const stream=new ReadableStream({start(controller){
+      controller.enqueue(Buffer.from('{"padding":"'));
+      controller.enqueue(Buffer.alloc(8192,65));
+      controller.enqueue(Buffer.from('"}'));
+      controller.close();
+    }});
+    const large=await fetch(trialApi,{method:"POST",headers:{"Content-Type":"application/json"},body:stream,duplex:"half"});
+    assert.equal(large.status,413);
+    const quote=await (await trialPost(quoteBody)).json();
+    assert.equal(quote.offer.reads,3);
+    assert.equal(quote.offer.images,2);
+    assert.doesNotMatch(JSON.stringify(quote.offer),/Price|known/);
+    assert.equal(reads().length,beforeQuote);
+    const start={action:"start",ticket:quote.ticket};
+    assert.equal((await trialPost(start)).status,400);
+    start.acceptCost=true;
+    assert.equal((await trialPost(start)).status,200);
+    assert.equal((await trialPost(start)).status,409);
+    const getTrial=()=>fetch(trialApi+"?ticket="+quote.ticket).then(response=>response.json());
+    for (let i=0;i<100;++i) {
+      if (["done","failed"].includes((await getTrial()).stage)) break;
+      await delay(100);
+    }
+    const result=await getTrial();
+    assert.equal(result.stage,"done",JSON.stringify(result));
+    assert.equal(result.results.length,2);
+    assert.equal((await fetch(trialApi+"?ticket="+quote.ticket+"&image=1")).status,200);
+    assert.equal(edits().filter(x=>x==="trial").length,2);
+    assert.equal(reads().filter(x=>x.startsWith("trial:")).length,3);
+    assert.deepEqual(fs.readFileSync(queueFile),originalJobs);
+    assert.deepEqual(fs.readFileSync(originalFile),sourceBytes);
+    assert.ok(!JSON.stringify(result).includes(env.OPENAI_API_KEY));
+    // A different reader must see the exact same selection. Two readers, two
+    // independent final checks and no changes to the saved route.
+    const separate=await (await trialPost({...quoteBody,route:{readerModel:"other-reader"}})).json();
+    assert.equal(separate.offer.reads,4);
+    assert.equal((await trialPost({...start,ticket:separate.ticket})).status,200);
+    let completed;
+    for (let i=0;i<100;++i) {
+      completed=await fetch(trialApi+"?ticket="+separate.ticket).then(r=>r.json());
+      if (["done","failed"].includes(completed.stage)) break;
+      await delay(100);
+    }
+    assert.equal(completed.stage,"done");
+    assert.equal(reads().filter(x=>x.startsWith("trial:") && x.endsWith(":other-reader")).length,2);
+    assert.equal(reads().filter(x=>x.startsWith("trial:")).length,7);
+    assert.equal(edits().filter(x=>x==="trial").length,4);
+    assert.deepEqual(fs.readFileSync(queueFile),originalJobs);
+    assert.deepEqual(fs.readFileSync(originalFile),sourceBytes);
+
+    const expired=await (await trialPost(quoteBody)).json();
+    fs.writeFileSync(config,JSON.stringify({studio:{model:"other-image"}}));
+    assert.equal((await trialPost({...start,ticket:expired.ticket})).status,409);
+    console.log("Studio passed: per-entry and batch selection, locked angle, evidence, legacy queue, review-only recovery, retry safety, quote limits, shared and independent readers, and protected accepted images.");
   } catch(error) {
     console.error(output.join("").slice(-1200));
     throw error;

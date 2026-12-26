@@ -46,7 +46,8 @@ async function main() {
     const exited = server.exitCode === null ? new Promise(resolve => server.once("exit", resolve)) : Promise.resolve();
     stopServer(server); await exited;
   }
-  const privateRoutes = ["/", "/cards/new", "/settings", "/showcase", "/portfolio", "/shares", "/api/cards", "/api/ai/settings", "/api/card-entry/drafts", "/api/data-center", "/api/scout", "/api/immersive", "/api/collection-recaps", "/api/collection-recaps/export", "/api/cards/account-http/images/export", "/media/auth.webp", "/thumbnails/auth.webp", "/share-covers/auth.webp", "/share-backgrounds/auth.webp"];
+  const studioRoutes = ["/api/studio?id=account-http&evidence=fixture", "/api/studio/trial?q=Protected", "/api/studio/trial?recent=1", "/api/studio/album?view=fixture"];
+  const privateRoutes = ["/", "/cards/new", "/settings", "/showcase", "/portfolio", "/shares", "/api/cards", "/api/ai/settings", ...studioRoutes, "/api/card-entry/drafts", "/api/data-center", "/api/scout", "/api/immersive", "/api/collection-recaps", "/api/collection-recaps/export", "/api/cards/account-http/images/export", "/media/auth.webp", "/thumbnails/auth.webp", "/share-covers/auth.webp", "/share-backgrounds/auth.webp"];
   try {
     await start();
     for (const route of privateRoutes) {
@@ -84,12 +85,28 @@ async function main() {
     await stop(); await start(); cookie = beforeRestart;
     assert.equal((await request("/api/cards")).status, 401, "Standalone server restart must reject the previous process session.");
     assert.equal((await post("login", { username: "HTTP Collector", password: "HTTP local passphrase 123" })).response.status, 200);
+    assert.equal((await post("set-guest",{enabled:true})).response.status,200);
+    const guest=await post("start-guest");
+    assert.equal(guest.response.status,200);
+    cookie=guest.response.headers.getSetCookie().find(value=>value.startsWith("card-vault-guest=")).split(";")[0];
+    assert.equal((await (await request("/api/account")).json()).guest,true);
+    for (const route of studioRoutes) {
+      const response=await request(route);
+      assert.equal(response.status,403,route);
+      assert.match(response.headers.get("cache-control"),/no-store/);
+    }
+    for (const route of ["/api/studio","/api/studio/trial"]) {
+      const response=await request(route,{method:"POST",headers:{Origin:origin,"Content-Type":"application/json"},body:JSON.stringify({action:"start",acceptCost:true})});
+      assert.equal(response.status,403,route);
+    }
+    await post("end-guest");
+    assert.equal((await post("login", { username: "HTTP Collector", password: "HTTP local passphrase 123" })).response.status, 200);
     fs.writeFileSync(accountPath, "{");
     assert.equal((await request("/api/cards")).status, 401);
     const broken = await request("/api/account"); assert.equal(broken.status, 503);
     assert.equal((await broken.json()).state, "unavailable");
     assert.equal((await post("setup", { username: "Other", password: "a different passphrase" })).response.status, 503);
-    console.log(`Account HTTP security passed: ${privateRoutes.length} anonymous routes, real media cache headers, CSRF/Host, recovery acknowledgement, logout replay, standalone restart and corrupt-account fail-closed.`);
+    console.log(`Account HTTP security passed: ${privateRoutes.length} anonymous routes, studio owner/guest isolation, real media cache headers, CSRF/Host, recovery acknowledgement, logout replay, standalone restart and corrupt-account fail-closed.`);
   } finally { if (server) await stop(); await removeTempRoot(root); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

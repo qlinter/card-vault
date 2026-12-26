@@ -281,12 +281,22 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
   expect((await post('setup', { username: 'Collector', password })).status()).toBe(200);
   expect((await post('confirm-recovery', { acknowledged: true })).status()).toBe(200);
   async function checkShowcaseLayout(view) {
-    for (const width of [320, 390, 700, 1440]) {
+    for (const width of [320, 390, 401, 641, 700, 1440]) {
       await view.setViewportSize({ width, height: 760 });
       const browse = await view.getByRole('button', { name: /^(浏览|Browse)$/ }).boundingBox();
       const heading = await view.locator('.showcase-heading').boundingBox();
       const header = await view.locator('.topbar-inner').boundingBox();
       const language = await view.locator('.language-switch').boundingBox();
+      const brand = await view.locator('.brand').boundingBox();
+      expect(brand.x).toBeCloseTo(heading.x, 0);
+      expect(brand.y + brand.height / 2).toBeCloseTo(language.y + language.height / 2, 0);
+      if (await view.locator('.guest-topbar').count()) {
+        const exit = await view.locator('.guest-topbar .btn').boundingBox();
+        expect(brand.x + brand.width).toBeLessThanOrEqual(exit.x);
+        expect(exit.y + exit.height / 2).toBeCloseTo(language.y + language.height / 2, 0);
+        expect(brand.height).toBeLessThanOrEqual(language.height);
+        expect(exit.height).toBeLessThanOrEqual(language.height);
+      }
       expect(browse.x).toBeCloseTo(heading.x, 0);
       // Measure the visible labels. Matching button and heading boxes can hide different text insets.
       const textLeft = element => {
@@ -323,21 +333,24 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
   await other.getByRole('button', { name: '进入访客浏览' }).click();
   await expect(other).toHaveURL(origin + '/showcase');
   await expect(page).toHaveURL(origin + '/showcase');
-  await expect(other.locator('.guest-mode-label')).toHaveText('访客浏览');
+  await expect(other.locator('.guest-topbar')).not.toContainText('访客浏览');
   await expect(other.locator('.brand .vault-mark')).toBeVisible();
   await expect(other.locator('.showcase-card')).toHaveCount(1);
   await expect(other.getByRole('link', { name: '分享集', exact: true })).toHaveCount(0);
   await expect(other.locator('.guest-topbar').getByRole('link')).toHaveCount(1);
   await checkShowcaseLayout(other);
+  await other.screenshot({ path: 'logs/guest-showcase-desktop.png' });
   await other.getByRole('button', { name: '选择语言' }).click();
   await other.getByRole('menuitemradio', { name: 'English' }).click();
-  await expect(other.locator('.guest-mode-label')).toHaveText('Guest browsing');
+  await expect(other.getByRole('button', { name: 'Exit guest mode' })).toBeVisible();
+  await expect(other.locator('.guest-topbar')).not.toContainText('Guest browsing');
+  await expect(other.locator('.showcase-summary')).toHaveText('1 card');
   await checkShowcaseLayout(other);
   await other.getByRole('button', { name: 'Choose language' }).click();
   await other.getByRole('menuitemradio', { name: '简体中文' }).click();
   await other.goBack();
   await expect(other).toHaveURL(origin + '/showcase');
-  await expect(other.locator('.guest-mode-label')).toBeVisible();
+  await expect(other.locator('.guest-topbar')).toBeVisible();
   await page.goto(origin + '/portfolio');
   await expect(page).toHaveURL(origin + '/showcase');
   const guestCookie = (await context.cookies()).find(cookie => cookie.name === 'card-vault-guest');
@@ -367,12 +380,19 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
     expect(response.headers()['cache-control']).toContain('no-store');
   }
   expect(await get('/api/immersive').then(response => response.json())).toEqual({ ids: ['guest-public'], nextCursor: null });
+  const groups = await get('/api/showcase/groups?guest=false');
+  expect(groups.headers()['cache-control']).toContain('no-store');
+  expect(await groups.json()).toEqual({ groups: [{ name: 'Ada Guest Fixture', count: 1 }], total: 1, page: 1 });
+  expect((await get('/api/showcase/groups?q=Hidden+tag+sentinel').then(response => response.json())).total).toBe(0);
+  expect((await get('/api/showcase/groups?name=By+Link').then(response => response.json())).total).toBe(0);
+  expect((await page.request.post(origin + '/api/share-catalog', { headers: { Origin: origin }, data: {} })).status()).toBe(403);
   expect((await get('/api/immersive?excludeSold=1')).status()).toBe(403);
   expect((await get('/api/immersive?spec={}')).status()).toBe(403);
   const galleryCard = await get('/api/immersive?id=guest-public').then(response => response.json());
   expect(galleryCard.card).not.toHaveProperty('collectionStatus');
   await other.getByRole('button', { name: '浏览', exact: true }).click();
   await expect(other.locator('.immersive-stage')).toHaveAttribute('data-card-id', 'guest-public');
+  await expect(other.locator('.gallery-wordmark')).toHaveText('CARD VAULT');
   await other.getByRole('button', { name: '展馆设置', exact: true }).click();
   await expect(other.getByLabel('仅看在藏')).toHaveCount(0);
   await other.keyboard.press('Escape');
@@ -389,6 +409,7 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
   const visibilityDb = new DatabaseSync(path.join(data, 'dev.db'));
   try {
     visibilityDb.prepare("UPDATE Card SET visibility='private' WHERE id='guest-public'").run();
+    expect((await get('/api/showcase/groups').then(response => response.json())).total).toBe(0);
     expect((await get('/media/public.webp')).status()).toBe(404);
     expect((await get('/thumbnails/public.webp.home.webp')).status()).toBe(404);
     expect((await get('/showcase/cards/guest-public')).status()).toBe(404);
@@ -411,7 +432,7 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
   await guestEntry.click();
   await expect(other).toHaveURL(origin + '/showcase');
   await other.reload();
-  await expect(other.locator('.guest-mode-label')).toBeVisible();
+  await expect(other.locator('.guest-topbar')).toBeVisible();
   await other.setViewportSize({ width: 320, height: 760 });
   expect(await other.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await other.screenshot({ path: 'logs/guest-showcase.png', fullPage: true });

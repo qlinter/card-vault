@@ -3,8 +3,17 @@ export type CoreAiProvider = "openai" | "minimax" | "deepseek" | "custom";
 export type BuiltInSettings = { endpoint: string; apiKey: string; model: string };
 export type CoreCustomSettings = { id: string; name: string; endpoint: string; modelsEndpoint: string; apiKey: string; model: string; apiKeyHeader: string; apiKeyPrefix: string };
 export const studioMiniMaxModels: readonly ["MiniMax-H3-Image", "MiniMax-H3-Image-Highspeed"];
-export type StudioStyle = { style: "classic" | "archive" | "album" | "match"; archive: "navy" | "wine" | "olive"; album: "ivory" | "slate" };
+export const studioStyles: readonly ["classic", "archive", "album", "match"];
+export type StudioStyle = { style: typeof studioStyles[number]; archive: "navy" | "wine" | "olive"; album: "ivory" | "slate" };
+export type StudioRoute = {
+  readerProvider?: "openai" | "minimax"; imageProvider?: "openai" | "minimax";
+  readerModel?: string; imageModel?: string;
+};
+export function studioModels(studio: Pick<StudioSettings, "provider" | "model" | "minimaxModel">, route?: StudioRoute): Required<StudioRoute>;
+export function normalizeStudioRoute(value:unknown): StudioRoute;
+export function validStudioRoute(value:unknown): boolean;
 export type StudioSettings = StudioStyle & {
+  routes: Partial<Record<StudioStyle["style"], StudioRoute>>;
   provider: "openai" | "minimax";
   automatic: boolean;
   model: string;

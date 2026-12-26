@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs"), os = require("node:os"), path = require("node:path");
 const { DatabaseSync } = require("node:sqlite");
-const { _electron: electron, expect } = require("@playwright/test");
+const { expect } = require("@playwright/test");
+const { launchTestDesktop } = require("./test-desktop-session");
 const { initializeDatabase } = require("./database-schema");
-const { signInTestPage } = require("./test-account-helpers");
 
 const project = path.resolve(__dirname, ".."), development = process.argv.includes("--development");
 const executable = development ? require("electron") : path.resolve(process.argv[2] || "dist/win-unpacked/Card Vault.exe");
@@ -18,16 +18,11 @@ async function run(locale) {
   db.exec(`INSERT INTO Card(id,playerName,cardTitle,sport,visibility,createdAt) VALUES('a','Desktop Alpha','Desktop Card','Basketball','public','2026-01-01T00:00:00Z');
     INSERT INTO CardImage(id,cardId,path,rotation) VALUES('image','a','/media/fixture.webp',90);
     INSERT INTO CardTransaction(id,cardId,kind,amountMinor,currency,quantity,occurredAt,provenance) VALUES('buy','a','purchase',100,'CNY',2,'2026-01-01T00:00:00Z','acceptance');`); db.close();
-  const env = { ...process.env, CARD_VAULT_USER_DATA_DIR: userData, CARD_VAULT_ACCEPTANCE_MODE: "1" }; delete env.ELECTRON_RUN_AS_NODE;
   const l = (zh, en) => locale === "en" ? en : zh; let desktop;
   const launch = async () => {
-    const logPath = path.join(userData, "logs/desktop.log"), offset = fs.existsSync(logPath) ? fs.readFileSync(logPath, "utf8").length : 0;
-    const app = await electron.launch({ executablePath: executable, args: development ? [project] : [], env, timeout: 60000 }); desktop = app;
-    await expect.poll(() => fs.existsSync(logPath) && fs.readFileSync(logPath, "utf8").slice(offset).includes("Desktop app boot completed."), { timeout: 60000 }).toBe(true);
-    const page = await app.firstWindow(); await page.waitForLoadState("networkidle");
-    await signInTestPage(page);
+    const { app, page } = await launchTestDesktop({ executable, development, userData, signedInLocale: locale });
+    desktop = app;
     const origin = new URL(page.url()).origin;
-    await page.context().addCookies([{ name: "card_vault_ui_locale", value: locale, url: origin }]);
     await page.goto(origin + "/portfolio/recap?recapYear=2026", { waitUntil: "networkidle" });
     return page;
   };

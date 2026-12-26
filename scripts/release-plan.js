@@ -2,6 +2,7 @@ const fs = require("node:fs"), path = require("node:path");
 const { spawnSync } = require("node:child_process");
 const { sha256File } = require("../lib/file-hash");
 const { createHash } = require("node:crypto");
+const { sourceDirectories, rootModules } = require("./project-sources");
 
 function releasePlan(args) {
   const allowed = new Set(["--package-only", "--plan"]);
@@ -48,21 +49,38 @@ function verifyInstalledDependencies(root) {
   return versions;
 }
 
+function verifiedQualityRun(commit, run) {
+  if (!run || run.headSha !== commit || run.status !== "completed" || run.conclusion !== "success") {
+    throw new Error("当前提交的 GitHub Quality 检查尚未通过。");
+  }
+  return { headSha: run.headSha, url: run.url, conclusion: run.conclusion };
+}
+
 function sourceIdentity(root) {
   const git = args => spawnSync("git", args, { cwd: root, encoding: "utf8", windowsHide: true });
   const head = git(["rev-parse", "HEAD"]), status = git(["status", "--porcelain", "--untracked-files=normal"]);
-  const listing = git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "app", "components", "electron", "lib", "scripts", "prisma", "public", "build/icon.ico", ".npmrc", "tools/build-glob", "next.config.mjs", "package.json", "package-lock.json"]);
+  const listing = git(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--",
+    ...sourceDirectories, ...rootModules, "public", "build/icon.ico", ".npmrc", ".nvmrc",
+    "tools/build-glob", "tsconfig.json", "package.json", "package-lock.json"]);
   const files = listing.status === 0 ? [...new Set(listing.stdout.split("\0").filter(Boolean))].filter(name => fs.existsSync(path.join(root, name)) && fs.statSync(path.join(root, name)).isFile()).sort() : [];
   const hash = createHash("sha256");
   for (const name of files) hash.update(name + "\0" + sha256File(path.join(root, name)) + "\n");
   return { commit: head.status === 0 ? head.stdout.trim() : null, dirty: status.status === 0 ? Boolean(status.stdout.trim()) : null, treeSha256: files.length ? hash.digest("hex") : null, fileCount: files.length };
 }
 
-function releaseManifest(root, plan, versions, { signingMode, artifacts }) {
+function releaseManifest(root, plan, versions, { signingMode, artifacts, githubQuality }) {
   return { formatVersion: 1, createdAt: new Date().toISOString(), appVersion: JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8")).version,
     source: sourceIdentity(root), lockfileSha256: sha256File(path.join(root, "package-lock.json")), buildId: fs.readFileSync(path.join(root, ".next", "BUILD_ID"), "utf8").trim(),
     node: process.version, dependencyVersions: versions, mode: plan.mode, signingMode,
-    validation: { sourceChecks: plan.checks === "required" ? "passed" : "skipped", productionBuild: "passed", packagedRuntimeTests: plan.runtimeTests === "required" ? "passed" : "skipped", artifactVerification: "passed" }, artifacts };
+    validation: {
+      githubQuality,
+      sourceChecks: plan.checks === "required" ? "passed" : "skipped",
+      productionBuild: "passed",
+      packagedRuntimeTests: plan.runtimeTests === "required" ? "passed" : "skipped",
+      artifactVerification: "passed"
+    },
+    artifacts
+  };
 }
 
-module.exports = { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies, releaseManifest };
+module.exports = { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies, verifiedQualityRun, releaseManifest };

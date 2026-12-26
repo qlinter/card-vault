@@ -10,7 +10,7 @@ type NewSharePageProps = {
 
 export default async function NewSharePage({ searchParams }: NewSharePageProps) {
   const params = await searchParams;
-  const cards = await loadShareCatalog();
+  const { catalog } = await loadShareCatalog();
 
   return (
     <div className="page shares-page share-create-page">
@@ -19,7 +19,7 @@ export default async function NewSharePage({ searchParams }: NewSharePageProps) 
           <h1 className="h1"><UiText text={"新建分享集"} /></h1>
         </div>
       </div>
-      <ShareCollectionForm action={createShareCollectionAction} cards={cards} error={toScalar(params.error)} />
+      <ShareCollectionForm action={createShareCollectionAction} catalog={catalog} error={toScalar(params.error)} />
     </div>
   );
 }

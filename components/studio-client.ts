@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { StudioEntry, StudioFrame } from "@/lib/studio-framing";
 import type { singleStudioStatus, studioInventory } from "@/lib/studio-images";
 
 export type StudioStatus = NonNullable<Awaited<ReturnType<typeof singleStudioStatus>>>;
 export type Inventory = Omit<Awaited<ReturnType<typeof studioInventory>>, "versions" | "batch">;
 export type Batch = NonNullable<Awaited<ReturnType<typeof studioInventory>>["batch"]>;
-export type ReviewAction = "adopt" | "discard";
+export type ReviewAction = "adopt" | "discard" | "recheck";
 
 async function read<T>(query: string, signal?: AbortSignal): Promise<T> {
   const response = await fetch("/api/studio" + query, { signal, cache: "no-store" });
@@ -58,15 +59,18 @@ export function useStudioPolling<T>(
 
 export const fetchInventory = (signal: AbortSignal) => read<Inventory>("", signal);
 
+export type StudioOptions={frame?:StudioFrame;style?:StudioEntry["style"];photo?:{id:string;version:string}};
 type StudioCommand =
+  | ({id:string;action:"confirm"|"second-look"|"recheck";version:string;token:string;inputToken?:string;candidate?:string|null;acceptCost?:boolean} & StudioOptions)
   | { action: "selected"; revision: string; ids: string[]; limit?: number; requireConfidentFront?: boolean }
   | { action: "pause" | "resume" | "clear" | "missing" | "cancel"; token?: string; revision?: string }
-  | { id: string; action?: "redo" | ReviewAction } & Pick<StudioStatus, "version" | "candidate" | "assetVersion">;
+  | { id: string; action?: "redo" | "adopt" | "discard" } & StudioOptions & Pick<StudioStatus, "version" | "candidate" | "assetVersion">;
 
 export function postStudio(body: StudioCommand) {
   return fetch("/api/studio", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 }
 
-export function updateStudioCard(id: string, { version, candidate, assetVersion }: StudioStatus, action?: "redo" | ReviewAction) {
-  return postStudio({ id, action, version, candidate, assetVersion });
+export function updateStudioCard(id: string, { version, candidate, assetVersion, jobToken }: StudioStatus, action?: "redo" | ReviewAction, options?:StudioOptions) {
+  if (action==="recheck") return postStudio({action,id,token:jobToken ?? "",version,candidate,acceptCost:true});
+  return postStudio({ id, action, version, candidate, assetVersion, ...options });
 }

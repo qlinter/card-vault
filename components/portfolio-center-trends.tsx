@@ -58,8 +58,9 @@ function LineChart({ months, series: allSeries, currency, ariaLabel, emptyLabel,
     return () => observer.disconnect();
   }, [months.length]);
   const [hoveredMonth, setHoveredMonth] = useState<string | null>(null);
-  const upperBound = Math.max(0, ...series.flatMap((item) => item.values.filter((value): value is number => value !== null)));
-  const minimum = Math.min(0, ...series.flatMap((item) => item.values.filter((value): value is number => value !== null)));
+  const values = series.flatMap(item => item.values.filter(value => value !== null));
+  const upperBound = Math.max(0, ...values);
+  const minimum = Math.min(0, ...values);
   const maximum = upperBound === minimum ? upperBound + 1 : upperBound;
   const valueRange = maximum - minimum;
   const chartWidth = portfolioTrendChartWidth(months.length, availableWidth);

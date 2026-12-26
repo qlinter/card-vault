@@ -15,9 +15,8 @@ export async function POST(request: NextRequest) {
       const before = await dataRevision(), summary = await loadRecapSummary(draft.spec, includePrivate, now), cards = await recapCards(draft.spec, { ids: draft.ids, includePrivate }, now);
       count = summary.cardCount; quantity = summary.quantity;
       if (await dataRevision() !== before) throw new Error("收藏数据刚刚发生变化，请重新生成预览。");
-      const ordered = draft.ids.flatMap(id => { const card = cards.find(row => row.id === id); return card ? [card] : []; });
       const output = path.join(directory, "recap.png");
-      await renderRecapImage({ ...draft, summary, cards: ordered, includePrivate, locale: value.locale === "en" ? "en" : "zh-CN" }, output, signal);
+      await renderRecapImage({ ...draft, summary, cards, includePrivate, locale: value.locale === "en" ? "en" : "zh-CN" }, output, signal);
       return output;
     }, request.signal);
     return exportFileResponse(result, "image/png", { "X-Recap-Records": String(count), "X-Recap-Quantity": String(quantity) });

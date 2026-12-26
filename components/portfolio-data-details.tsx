@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { UiText, UiElement } from "./ui-text";
+import { CountUnit, UiText, UiElement } from "./ui-text";
 import type { DataWorkspace } from "@/lib/portfolio-workspace-types";
 import { dataHref, profitTone } from "@/lib/portfolio-navigation";
 import type { PortfolioFilterInput } from "@/lib/portfolio-analysis-scope";
@@ -25,7 +25,7 @@ export function PortfolioDataDetails({ workspace, query, state, returnTo }: { wo
       <Link href={dataHref(query, state, { ...clearList, kind: "quality" })} aria-current={quality ? "page" : undefined}><UiText text="整理" /></Link>
     </nav>
     {!quality && (state.dimension || state.closed === "1") ? <p className={styles.note}>{state.dimension ? <>{state.item} · </> : null}{state.closed === "1" ? <><UiText text="已售归档" /> · </> : null}<Link href={dataHref(query, state, { dimension: undefined, item: undefined, closed: undefined, page: undefined })}><UiText text="清除明细筛选" /></Link></p> : null}
-    {quality ? <p className={styles.reviewCount}>{workspace.total} <UiText text="项" /></p> : <form method="get" className={styles.form}>
+    {quality ? <p className={styles.reviewCount}>{workspace.total} <CountUnit count={workspace.total} unit="项" /></p> : <form method="get" className={styles.form}>
       {Object.entries({ ...query, ...state, kind: "all", page: undefined, issue: undefined }).map(([key, value]) => value && !["detailStatus", "search", "order"].includes(key) ? <input key={key} type="hidden" name={key} value={value} /> : null)}
       <UiElement as="select" uiAttributes={["aria-label"]} name="detailStatus" aria-label="明细状态" defaultValue={portfolioDetailStatus(state)}>
         <UiElement as="optgroup" uiAttributes={["label"]} label="查看范围"><option value="all"><UiText text="全部" /></option><option value="holdings"><UiText text="持仓" /></option><option value="sales"><UiText text="出售记录" /></option></UiElement>
@@ -33,7 +33,7 @@ export function PortfolioDataDetails({ workspace, query, state, returnTo }: { wo
       </UiElement>
       <UiElement as="input" uiAttributes={["placeholder", "aria-label"]} type="search" name="search" placeholder="搜索卡牌" aria-label="搜索卡牌" defaultValue={state.search} maxLength={160} />
       <UiElement as="select" uiAttributes={["aria-label"]} name="order" aria-label="明细排序" defaultValue={state.order || "valueDesc"}>{[["valueDesc", "估值从高到低"], ["costDesc", "成本从高到低"], ["profitDesc", "已实现盈亏从高到低"], ["dateDesc", "最近活动"], ["nameAsc", "主体名称"]].map(([value, label]) => <option key={value} value={value}><UiText text={label} /></option>)}</UiElement>
-      <button className="btn btn-secondary"><UiText text="筛选" /></button><span className={styles.note}>{workspace.total} <UiText text="项" /> · {workspace.currency}</span>
+      <button className="btn btn-secondary"><UiText text="筛选" /></button><span className={styles.note}>{workspace.total} <CountUnit count={workspace.total} unit="项" /> · {workspace.currency}</span>
     </form>}
     <div className={styles.tableWrap}><table className={`${styles.table} ${quality ? "" : styles.detailsTable}`}>
       {!quality ? <colgroup><col /><col /><col /><col /><col /><col /></colgroup> : null}

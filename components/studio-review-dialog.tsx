@@ -53,6 +53,7 @@ export function StudioReviewDialog({ cards, start, onClose }: Props) {
         return;
       }
       if (!response.ok) throw new Error();
+      if (action==="recheck") { dialog.current?.close();return; }
       const rest = remaining.filter(card=>card.id!==id);
       if (!rest.length) dialog.current?.close();
       else {

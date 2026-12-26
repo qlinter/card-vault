@@ -18,8 +18,9 @@
   display: flex;
   justify-content: space-between;
   gap: 1rem;
-  align-items: end;
+  align-items: baseline;
 }
+.share-section-head h2 { margin-bottom: 0; }
 
 .share-ai-panel {
   display: grid;
@@ -66,7 +67,10 @@
   font-weight: var(--weight-bold);
 }
 
+.share-sport-group > summary > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .share-sport-group > summary small {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
   font-weight: var(--weight-bold);
 }
@@ -508,7 +512,8 @@ html[data-ui-locale="en"][data-ui-ready="false"] body {
 @media (max-width: 650px) { .exchange-rate-form { grid-template-columns: minmax(0, 1fr); } .exchange-rate-summary { align-items: flex-start; flex-direction: column; } }
 
 .summary-grid > .panel > strong { display: flex; align-items: center; min-height: 34px; }
-.finance-rules-page { max-width: 980px; }
+.finance-rules-page { max-width: 980px; margin-inline: auto; }
+.finance-rules-page > .muted { padding-inline: calc(var(--panel-space) + 1px); }
 .finance-rules-page > .panel { margin: 1rem 0; }
 .finance-rules-page h2 { font-size: var(--text-lg); margin: 0 0 .8rem; }
 .finance-rules-page p { line-height: 1.8; }
@@ -549,7 +554,7 @@ html[data-ui-locale="en"][data-ui-ready="false"] body {
 .user-guide-index a, .user-guide-section a { color: inherit; text-underline-offset: 3px; }
 .user-guide-index a { padding-block: .5rem; }
 .user-guide-section { margin-block: 1rem; scroll-margin-top: 6rem; }
-.user-guide-section p { max-width: 85ch; line-height: 1.8; }
+.user-guide-section p { max-width: 85ch; line-height: 1.8; overflow-wrap: anywhere; }
 .user-guide-shortcuts { max-width: 85ch; margin-top: 1.5rem; }
 .user-guide-shortcuts h3 { margin: 0 0 1rem; font-size: var(--text-md); }
 .user-guide-shortcuts dl { display: grid; gap: .75rem; margin: 0; }

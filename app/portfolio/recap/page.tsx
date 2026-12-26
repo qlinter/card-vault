@@ -13,10 +13,8 @@ export default async function RecapPage({ searchParams }: { searchParams: Promis
     const now = new Date();
     const spec = normalizeRecapSpec({ year: params.recapYear, month: params.recapMonth, basis: params.recapBasis, scope: normalizePortfolioFilterInput(params) }, now);
     const [summary, cards] = await Promise.all([loadRecapSummary(spec, true, now), recapCards(spec, {}, now)]);
-    const wanted = summary.representatives;
-    const representatives = await recapCards(spec, { ids: wanted }, now);
-    const ordered = wanted.flatMap(id => { const card = representatives.find(row => row.id === id); return card ? [card] : []; });
-    return { spec, summary, cards, representatives: ordered };
+    const representatives = await recapCards(spec, { ids: summary.representatives }, now);
+    return { spec, summary, cards, representatives };
   }
   let initial;
   try { initial = await load(); }

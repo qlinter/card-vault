@@ -101,6 +101,42 @@ test("collection controls align and compact English pages keep actions inside th
   }
 });
 
+for (const locale of ["zh-CN", "en"]) test(`batch fields and long guide text stay inside narrow panels (${locale})`, async ({ page, context, baseURL }) => {
+  await context.addCookies([{ name: "card_vault_ui_locale", value: locale, url: baseURL }]);
+  await page.setViewportSize({ width: 320, height: 760 });
+  await page.goto("/cards/new");
+  await page.locator(".entry-tools > summary").click();
+  await page.locator(".entry-queue-panel > summary").click();
+  const form = page.locator(".entry-queue-import");
+  await expect(form).toBeVisible();
+  const box = await form.boundingBox();
+  for (const field of await form.locator("input, select, button").all()) {
+    const control = await field.boundingBox();
+    expect(control.x).toBeCloseTo(box.x, 0);
+    expect(control.width).toBeCloseTo(box.width, 0);
+  }
+  await page.goto("/settings/guide");
+  const overflow = await page.locator(".user-guide-section p").evaluateAll(nodes =>
+    nodes.filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.slice(0, 50)));
+  expect(overflow).toEqual([]);
+});
+
+test("financial rules center the reading column and align the introduction with section text", async ({ page }) => {
+  await page.goto("/settings/finance-rules");
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 850 });
+    const column = await page.locator(".finance-rules-page").boundingBox();
+    expect(column.x + column.width / 2).toBeCloseTo(width / 2, 0);
+    const intro = await page.locator(".finance-rules-page > .muted").evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect().left;
+    });
+    const heading = await page.locator(".finance-rules-page h2").first().boundingBox();
+    expect(intro).toBeCloseTo(heading.x, 0);
+  }
+});
+
 test("quarter-turn thumbnails fit both collection layouts without touching adjacent text", async ({ page }) => {
   const id = "thumb-rotation";
   withUiDatabase(db => {

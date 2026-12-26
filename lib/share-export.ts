@@ -1,3 +1,5 @@
+import { parseSharePresentation } from "./share-presentation";
+import { albumSources, renderAlbum } from "./studio-album-service";
 import fs from "fs";
 import { existingStudioFile } from "./studio-images";
 import { createHash } from "crypto";
@@ -96,6 +98,14 @@ export async function exportShareCollection(
   const sectionsDir = path.join(folderPath, "sections");
   const subjectsDir = path.join(folderPath, "subjects");
 
+  // Validate every selected pair before creating folders or writing unrelated
+  // photos. Rendering rechecks the same versions in case the owner edits a card.
+  const albums = new Map(parseSharePresentation(collection.presentationConfig).albums?.map(album => [album.cardId, album]));
+  for (const { card } of collection.items) {
+    const album = albums.get(card.id);
+    if (album) await albumSources(album);
+  }
+
   await mkdir(imageDir, { recursive: true });
   await mkdir(cardsDir, { recursive: true });
   await mkdir(sectionsDir, { recursive: true });
@@ -114,6 +124,17 @@ export async function exportShareCollection(
     const href = uniquePageHref("cards", card.playerName + "-" + card.cardTitle, cardIndex, cardFileNames);
     const images: ExportCard["images"] = [];
 
+    const album=albums.get(card.id);
+    if (album) {
+      // Never publish unselected originals if a cropped album is stale.
+      const result=await renderAlbum(album,shareExportImageMaxEdge);
+      const optimized=await createShareExportImageVariants({
+        sourcePath:result.bytes,targetDirectory:imageDir,baseName:(cardIndex+1)+"-album",quality:94
+      });
+      imageCount+=optimized.fileCount;
+      cards.push(toPublicExportCard({item,href,images:[{...optimized.image,album:true}]}));
+      continue;
+    }
     const studio = preferStudio ? await existingStudioFile(card) : null;
     const sources = studio ? [{ path: path.basename(studio), rotation: 0 }] : card.images;
     for (const [imageIndex, image] of sources.entries()) {

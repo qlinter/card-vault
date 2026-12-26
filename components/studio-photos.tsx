@@ -1,5 +1,6 @@
 "use client";
 
+import { StudioComparison } from "./studio-comparison";
 import { useState } from "react";
 import { studioImageUrl, studioPreviewUrl } from "@/lib/showcase-source";
 import type { ReviewAction, StudioStatus } from "./studio-client";
@@ -15,13 +16,15 @@ type Props = {
   disabled: boolean;
   onReview: (action: ReviewAction) => void;
   showFront?: boolean;
+  onAdjust?:()=>void;
 };
 
-export function StudioPhotos({id, status, front, disabled, onReview, showFront=false}: Props) {
+export function StudioPhotos({id, status, front, disabled, onReview, showFront=false,onAdjust}: Props) {
   const en = useLanguage().locale === "en";
   const [index,setIndex] = useState<number|null>(null);
   const [loaded,setLoaded] = useState(false);
-  const saved = {id:"front", path:front.url, rotation:front.rotation, label:en?"Front photo":"录入首图"};
+  const [comparing,setComparing]=useState(false);
+  const saved = status.evidence ? {id:"source",path:status.evidence,rotation:0,label:en?"Source photo":"生图原照"} : {id:"front", path:front.url, rotation:front.rotation, label:en?"Front photo":"录入首图"};
   const current = status.ready ? {id:"current",path:studioPreviewUrl(status.version,{version:status.assetVersion}),rotation:0,label:en?"Current studio image":"当前展馆图"} : null;
   const proposed = status.candidate ? {id:"preview",path:studioPreviewUrl(status.version,{candidate:status.candidate}),rotation:0,label:en?"Proposed studio image":"待采用的展馆图"} : null;
   const images = [saved,...(current?[current]:[]),...(proposed?[proposed]:[])];
@@ -53,11 +56,28 @@ export function StudioPhotos({id, status, front, disabled, onReview, showFront=f
       </figure>}
       <figure>{zoomButton(proposed)}
         <figcaption>
-          <button type="button" className="btn btn-secondary" disabled={disabled || !loaded} onClick={()=>onReview("adopt")}>{en ? "Use new image" : "采用新图"}</button>
+          <button type="button" className="btn btn-secondary" disabled={disabled || !loaded || status.sourceChanged} onClick={()=>onReview("adopt")}>{en ? "Use new image" : "采用新图"}</button>
           {!showFront && !current && discardButton}
         </figcaption>
       </figure>
     </div> : current && <div className="studio-photo-frame">{zoomButton(current,studioImageUrl(id,true,status.assetVersion))}</div>}
+    {status.sourceChanged ? <small role="alert">{proposed ?
+      (en?"Source changed. Discard this preview and choose a current photo.":"原照已变更，请放弃旧候选图并重新选择照片。") :
+      (en?"The original selection changed. Pick a new source before regenerating.":"原照已变更，重新生成前请选择新的生图来源。")}</small> : (proposed || current) && <div className="cv-toolbar cv-review-actions">
+      <button type="button" className="btn btn-secondary" aria-haspopup="dialog" onClick={()=>setComparing(true)}>
+        {en?"Compare details":"细节对照"}{status.issues?.length ? " · "+status.issues.length : ""}
+      </button>
+      {proposed && onAdjust && <button type="button" className="btn btn-secondary" disabled={disabled} onClick={onAdjust}>
+        {en?"Discard & reframe":"放弃新图并调整取景"}
+      </button>}
+      {status.canRecheck && <button type="button" className="btn btn-secondary" disabled={disabled}
+        onClick={()=>{if (window.confirm(en?"Verify this result once more? One reading may be billed. No new image is generated.":
+          "仅重新核对已有成图，额外调用 1 次读图服务，可能收费。确认继续吗？")) onReview("recheck");}}>
+        {en?"Verify again":"仅重试核对"}
+      </button>}
+    </div>}
+    {comparing && (proposed || current) && <StudioComparison left={saved} right={(proposed ?? current)!}
+      issues={status.issues} onClose={()=>setComparing(false)}/>}
     {index!==null && active && <ShowcaseLightbox cardTitle={active.label} images={images} activeIndex={index}
       rotation={active.rotation} onSelect={setIndex} onClose={()=>setIndex(null)} />}
   </>;

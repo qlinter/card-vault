@@ -3,6 +3,8 @@
 import { UiText, UiElement } from "@/components/ui-text";
 import { useMemo, useState, type CSSProperties } from "react";
 import type { ShareGalleryEditorProps } from "./share-gallery-editor-types";
+import { publicPresentation } from "@/lib/share-presentation";
+import { albumPreviewUrl } from "@/lib/studio-album";
 import { sharePreviewSandboxPolicy } from "@/lib/share-preview-policy";
 import { getSharePreviewDevice, sharePreviewDevices, type SharePreviewDeviceId } from "@/lib/share-preview-devices";
 import { renderPreviewDocument } from "@/lib/share-export-render";
@@ -28,18 +30,20 @@ export function ShareDesignPreview({
   const [previewMode, setPreviewMode] = useState<SharePreviewDeviceId>("desktop");
   const previewDevice = getSharePreviewDevice(previewMode);
   const document = useMemo(() => {
+    const albums=new Map(presentation.albums?.map(album=>[album.cardId,album]));
     const exportCards = cards.map((card) => {
       const draft = drafts[card.id];
+      const album=albums.get(card.id);
       return toPublicExportCard({
         item: { card, displayTitle: draft?.displayTitle, displayDescription: draft?.displayDescription },
         href: `#card-${card.id}`,
-        images: card.imagePath ? [previewImage(card.imagePath, card.imageRotation)] : []
+        images: album ? [{...previewImage(albumPreviewUrl(album),0),album:true}] : card.imagePath ? [previewImage(card.imagePath, card.imageRotation)] : []
       });
     });
     const data: ExportData = {
       title: values.title || "未命名展馆",
       theme,
-      presentation,
+      presentation:publicPresentation(presentation),
       subtitle: values.subtitle || null,
       description: values.description || null,
       themeNarrative: values.themeNarrative || null,

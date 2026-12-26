@@ -8,7 +8,7 @@ export const shareExportThumbnailMaxEdge = 640;
 export const shareExportBackgroundMaxWidth = 2560;
 
 type ExportImageVariantsOptions = {
-  sourcePath: string;
+  sourcePath: string | Buffer;
   targetDirectory: string;
   baseName: string;
   relativeDirectory?: string;

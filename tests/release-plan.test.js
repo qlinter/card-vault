@@ -1,10 +1,21 @@
 const assert = require("node:assert/strict"), test = require("node:test"), fs = require("node:fs"), os = require("node:os"), path = require("node:path");
-const { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies } = require("../scripts/release-plan");
+const { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies, verifiedQualityRun } = require("../scripts/release-plan");
 test("release defaults to all checks; package-only always keeps build and artifact verification", () => {
   assert.equal(releasePlan([]).checks, "required");
   assert.deepEqual(releasePlan(["--package-only", "--plan"]), { mode: "package-only", checks: "skipped", build: "required", runtimeTests: "skipped", artifactVerification: "required" });
   assert.throws(() => releasePlan(["--skip-everything"]), /Unknown release option/);
 });
+test("only completed, successful Quality runs for the exact commit qualify for packaging", () => {
+  const run = { headSha: "current", url: "https://example.invalid/run", status: "completed", conclusion: "success" };
+  for (const other of [undefined, { ...run, headSha: "previous" }, { ...run, status: "in_progress" },
+    { ...run, conclusion: "failure" }, { ...run, conclusion: "cancelled" }]) {
+    assert.throws(() => verifiedQualityRun("current", other), /GitHub Quality/);
+  }
+  assert.deepEqual(verifiedQualityRun("current", run), {
+    headSha: "current", url: run.url, conclusion: "success"
+  });
+});
+
 test("Windows installers and portable archives share versioned filenames and SHA-256 records", t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "card-vault-artifacts-"));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

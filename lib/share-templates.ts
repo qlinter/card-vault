@@ -81,6 +81,7 @@ export function applyShareGalleryTemplate(
     version: 3,
     backgroundPosition: { ...template.presentation.backgroundPosition },
     templateId: template.id,
+    albums:current.albums,
     featuredCardIds: current.featuredCardIds
   });
 }

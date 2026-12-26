@@ -22,8 +22,8 @@ export function showcasePageForIndex(index: number): number {
   return Math.floor(index / SHOWCASE_PAGE_SIZE) + 1;
 }
 
-const searchableColumns = ["playerName", "cardTitle", "team", "productLine", "cardNumber", "tags", "sport", "year", "grade"] as const;
 const guestSearchableColumns = ["playerName", "cardTitle", "brand", "productLine", "parallel", "cardNumber", "grade", "year"] as const;
+const searchableColumns = [...guestSearchableColumns, "team", "tags", "sport"] as const;
 export const guestShowcaseVisibility = "public";
 
 export function toShowcaseWhere(input: ShowcaseQuery, guest = false): Prisma.CardWhereInput {
@@ -41,23 +41,6 @@ export function toShowcaseWhere(input: ShowcaseQuery, guest = false): Prisma.Car
   }
 
   return andParts.length > 0 ? { AND: andParts } : {};
-}
-
-export function normalizeGroupName(value: string | null): string | null {
-  const trimmed = value?.trim();
-  return trimmed ? trimmed : null;
-}
-
-const hanCharacter = /\p{Script=Han}/u;
-const englishGroupCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-const chineseGroupCollator = new Intl.Collator("zh-CN", { numeric: true, sensitivity: "base" });
-
-export function compareShowcaseGroupNames(left: string, right: string): number {
-  const leftHasHan = hanCharacter.test(left);
-  const rightHasHan = hanCharacter.test(right);
-  if (leftHasHan !== rightHasHan) return leftHasHan ? 1 : -1;
-  const compared = (leftHasHan ? chineseGroupCollator : englishGroupCollator).compare(left, right);
-  return compared || (left < right ? -1 : left > right ? 1 : 0);
 }
 
 export function buildShowcaseHref({ group, q, page }: ShowcaseQuery, basePath = "/showcase"): string {

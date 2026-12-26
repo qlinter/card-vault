@@ -11,7 +11,7 @@ const maxDraftRequestBytes = 100_000;
 
 async function readDraftPayload(
   request: NextRequest
-): Promise<{ id?: unknown; expectedVersion?: unknown; queueItemId?: unknown; queuedImageRotations?: unknown; values?: unknown; frontChoice?: unknown; imageRotations?: unknown }> {
+): Promise<{ id?: unknown; expectedVersion?: unknown; queueItemId?: unknown; queuedImageRotations?: unknown; values?: unknown; frontChoice?: unknown; studioEntry?: unknown; imageRotations?: unknown }> {
   const text = await readRequestText(request, maxDraftRequestBytes, "草稿内容过大。");
   return text ? JSON.parse(text) : {};
 }
@@ -27,7 +27,7 @@ export async function POST(request: NextRequest) {
       const id = normalizeCardEntryId(form.get("id"));
       if (form.has("id") && !id) throw new Error("草稿编号无效。");
       const images = form.getAll("images").filter((file): file is File => file instanceof File);
-      const draft = await saveCardEntryDraft({ id, queueItemId: form.get("queueItemId"), queuedImageRotations: JSON.parse(String(form.get("queuedImageRotations") ?? "null")), expectedVersion: form.get("expectedVersion"), frontChoice: form.get("frontChoice"), values: JSON.parse(values), images, imageRotations: JSON.parse(String(form.get("imageRotations") || "[]")) });
+      const draft = await saveCardEntryDraft({ id, queueItemId: form.get("queueItemId"), queuedImageRotations: JSON.parse(String(form.get("queuedImageRotations") ?? "null")), expectedVersion: form.get("expectedVersion"), studioEntry:form.get("studioEntry"), frontChoice: form.get("frontChoice"), values: JSON.parse(values), images, imageRotations: JSON.parse(String(form.get("imageRotations") || "[]")) });
       return NextResponse.json(draft);
     }
     const payload = await readDraftPayload(request);
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest) {
     if (payload.id !== undefined && !id) {
       return NextResponse.json({ error: "草稿编号无效。" }, { status: 400 });
     }
-    const draft = await saveCardEntryDraft({ id, queueItemId: payload.queueItemId, queuedImageRotations: payload.queuedImageRotations, expectedVersion: payload.expectedVersion, frontChoice: payload.frontChoice, values: payload.values, imageRotations: payload.imageRotations });
+    const draft = await saveCardEntryDraft({ id, queueItemId: payload.queueItemId, queuedImageRotations: payload.queuedImageRotations, expectedVersion: payload.expectedVersion, studioEntry:payload.studioEntry, frontChoice: payload.frontChoice, values: payload.values, imageRotations: payload.imageRotations });
     return NextResponse.json(draft);
   } catch (error) {
     if (error instanceof DraftConflictError) return NextResponse.json({ error: error.message }, { status: 409 });

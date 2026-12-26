@@ -17,6 +17,15 @@ const ignoredDirs = new Set([
   "backups"
 ]);
 
+const localDirectories = new Set([
+  ".desktop-user-data",
+  "data",
+  "tests/.ui-test-runtime",
+  "public/uploads",
+  "prisma/schema-backups",
+  ".npm-cache"
+].map(name => path.resolve(rootDir, name)));
+
 const textExtensions = new Set([
   ".bat",
   ".cmd",
@@ -29,6 +38,7 @@ const textExtensions = new Set([
   ".json",
   ".md",
   ".mjs",
+  ".mts",
   ".prisma",
   ".ps1",
   ".ts",
@@ -55,8 +65,9 @@ function shouldCheck(filePath) {
 function walk(dir, files = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     if (entry.isDirectory()) {
-      if (!ignoredDirs.has(entry.name)) {
-        walk(path.join(dir, entry.name), files);
+      const subdirectory = path.join(dir, entry.name);
+      if (!ignoredDirs.has(entry.name) && !localDirectories.has(subdirectory)) {
+        walk(subdirectory, files);
       }
       continue;
     }

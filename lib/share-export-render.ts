@@ -37,7 +37,7 @@ function renderImage(
     ? ` srcset="${escapeHtml(`${prefix}${image.thumbnailSrc}`)} 640w, ${escapeHtml(`${prefix}${image.src}`)} 1600w" sizes="${escapeHtml(options.sizes ?? "(max-width: 820px) 78vw, 330px")}"`
     : "";
   const rotation = normalizeCardImageRotation(image.rotation);
-  const rotationStyle = rotation
+  const rotationStyle = image.album ? ' style="object-fit:contain"' : rotation
     ? ` style="transform:rotate(${rotation}deg) scale(${rotation % 180 === 0 ? 1 : 0.72});transform-origin:center"`
     : "";
   return `<img src="${escapeHtml(`${prefix}${source}`)}"${srcset}${dimensions}${rotationStyle} alt="${escapeHtml(alt)}" loading="${options.eager ? "eager" : "lazy"}" decoding="async"${options.eager ? ' fetchpriority="high"' : ""} />`;
@@ -183,7 +183,7 @@ function renderHero(data: ExportData, coverImage: string | undefined, coverTitle
       <div class="stats"><span>${data.cards.length} 张卡牌</span><span>${playerCount} 个卡牌主体</span></div>
       <a class="gallery-enter" href="#collection">浏览馆藏 <span aria-hidden="true">↗</span></a>
     </div>
-    ${coverImage ? `<div class="hero-cover"><img src="${escapeHtml(coverImage)}"${normalizeCardImageRotation(data.coverRotation) ? ` style="transform:rotate(${normalizeCardImageRotation(data.coverRotation)}deg) scale(${normalizeCardImageRotation(data.coverRotation) % 180 === 0 ? 1 : 0.72});transform-origin:center"` : ""} alt="${escapeHtml(coverTitle)}" loading="eager" decoding="async" fetchpriority="high" /></div>` : ""}
+    ${coverImage ? `<div class="hero-cover"><img src="${escapeHtml(coverImage)}"${data.cards.some(card=>card.images.some(image=>image.album && image.src===coverImage)) ? ' style="object-fit:contain"' : normalizeCardImageRotation(data.coverRotation) ? ` style="transform:rotate(${normalizeCardImageRotation(data.coverRotation)}deg) scale(${normalizeCardImageRotation(data.coverRotation) % 180 === 0 ? 1 : 0.72});transform-origin:center"` : ""} alt="${escapeHtml(coverTitle)}" loading="eager" decoding="async" fetchpriority="high" /></div>` : ""}
   </section>`;
 }
 

@@ -78,6 +78,24 @@ async function exhibition(page, { horizontal = false, rotation = 0, long = false
   return viewer;
 }
 
+test("narrow gallery keeps the wordmark aligned with actions and all image tools reachable", async ({ page }) => {
+  const viewer = await exhibition(page, { multiple: true });
+  await expect(viewer.locator(".gallery-image-pagination")).toBeVisible();
+  for (const width of [320, 390, 481, 800, 801, 1440]) {
+    await page.setViewportSize({ width, height: 720 });
+    const mark = await viewer.locator(".gallery-wordmark").boundingBox();
+    const actions = await viewer.locator(".gallery-window-actions").boundingBox();
+    expect(mark.y + mark.height / 2).toBeCloseTo(actions.y + actions.height / 2, 0);
+    expect(mark.x + mark.width).toBeLessThanOrEqual(actions.x);
+    const outside = await viewer.locator(".immersive-top button, .immersive-controls button").evaluateAll(nodes =>
+      nodes.filter(node => {
+        const box = node.getBoundingClientRect();
+        return box.left < 0 || box.right > innerWidth || box.bottom > innerHeight;
+      }).map(node => node.getAttribute("aria-label")));
+    expect(outside, String(width)).toEqual([]);
+  }
+});
+
 test("focus separates long captions from the artwork, scenery and playback controls", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   const viewer = await exhibition(page, { long: true });

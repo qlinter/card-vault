@@ -27,21 +27,26 @@
 
 按 ID 扫描卡库用 [cardPages](../lib/card-batches.ts)，已知 ID 集合用 `cardBatches` 分批，分享集按原顺序关联图片用 `orderedCards`。分批仅限制单次查询规模。需要一致性时，在同一事务或快照里读取，跨请求使用 [dataRevision](../lib/prisma.ts) 核对。合影目录首次下发全部 ID、私密状态和可用性，详情按 100 张加载，图片解码在事务外执行。
 
-账户、草稿、导入导出和合影选卡通过 [readRequestText](../lib/request-body.ts) 读取限长文本。没有 Content-Length 的请求也按流累计字节，保留跨块的 UTF-8 字符。文件上传另外校验大小、格式与解码结果。
+[请求读取](../lib/request-body.ts)按流累计字节并保留跨块的 UTF-8 字符，即使没有 Content-Length 也会限制大小。账户、草稿和导入导出使用 `readRequestText`。合影选卡、分享选卡和同卡模型对比通过 `readJsonObject` 区分无效格式与超限，选卡请求用 `isCardIdBatch` 校验数量、长度和唯一性。文件上传另验大小、格式与解码结果。
 
 财务计算统一由 `financial-reporting.ts` 编排，币种和历史投影独立维护。组合统计由 `portfolio-batch.ts` 分批聚合，导航、类型和明细选择各在相应模块；服务缓存受资料修订号与有效期约束。冻结参考实现仅用于测试，不成为运行时依赖。
 
-桌面和命令行从 `lib/storage-paths-core.js` 解析数据路径，Web 层入口为 `lib/storage-paths.ts`。分享编辑只传一份卡牌目录，AI 文案与导出均显式选择公开字段；实时预览与静态导出复用 `toPublicExportCard`。
+桌面和命令行从 `lib/storage-paths-core.js` 解析数据路径，Web 层入口为 `lib/storage-paths.ts`。编码检查覆盖源文件和测试，跳过本机数据、上传目录、备份、构建产物与测试运行目录。
 
-录入与详情复用 `FinancialRecordFields`，录入与导入的初始财务写入复用 `card-entry-finance-service.ts`。回顾分为页面编排、统计展示、卡牌调整，屏幕和 PNG 共用统计定义。表格、卡图与回顾长图共用导出工作区的并发限制、超时和清理。
-
-导出响应通过 `X-Export-Size` 标记生成文件的字节数。下载测试核对落盘大小和文件内容；如果 HTTP 层也提供 `Content-Length`，同时核对该值。
+录入与详情复用 `FinancialRecordFields`，录入与导入的初始财务写入复用 `card-entry-finance-service.ts`。回顾页面和导出由 [collection-recap-service.ts](../lib/collection-recap-service.ts) 按指定 ID 分批读取代表卡牌并恢复选择顺序，共用统计定义。并发、超时和清理规则见[导出资源与规模边界](./data-guide.md#导出资源与规模边界)。下载测试核对文件内容与 `X-Export-Size`，如有 `Content-Length` 也一并校验。
 
 收藏和统计的筛选字段由 `portfolio-analysis-scope.ts` 定义，首页单独处理排序。展墙和浏览接口使用 `showcase.ts` 的搜索范围与排序，展签字段由 `showcase-presentation.ts` 定义。浏览收藏回顾时按数据库解码后的日期判断期间，翻页游标按实际扫描批次推进。
 
-录入工具由同一标题组件渲染模板和批量录入的文字、计数及展开箭头。单卡编辑页和任务窗口复用展馆图对照与放大组件。采用或放弃时校验首图、成品和预览版本。批量选卡只在打开窗口时加载卡牌信息，提交时校验待生成列表及摄影设置，再按列表顺序加入所选任务。
+录入的已有图片和队列图片共用旋转状态与回调。展馆图样式与模型默认值集中在 [ai-settings-core.js](../lib/ai-settings-core.js)，录入、服务端和设置页使用同一组样式。单卡编辑页与任务窗口共用展馆图对照和放大组件。采用或放弃时校验首图、成品与预览版本。补图窗口按需加载卡牌，入队前核对列表及摄影设置。
 
-录入字段的控件判断、展开、焦点和错误关联统一放在 `card-form-display.ts`；清理校验提示只移除自身的关联，不覆盖字段原有的辅助说明。草稿保存与切换继续由录入页面编排，删除失败须保留列表并允许重试。
+录入控件的展开、焦点与错误关联统一放在 `card-form-display.ts`。清理错误提示时保留字段原有的辅助说明。草稿保存与切换由录入页面编排，删除失败须保留列表并允许重试。
+
+<a id="sharing-code"></a>
+### 分享选卡与导出
+
+- [share-picker.ts](../lib/share-picker.ts) 定义选卡批量限制和草稿初值。[ShareCardFields](../components/share-card-fields.tsx) 统一排序、展示标题和故事输入。搜索与分批补载见[制作流程](./collection-guide.md#制作流程)。
+- `share-theme-domain` 定义公开文案，`share-theme-generation` 负责生成、JSON 修复和兜底。取消信号传至主请求与格式修复，取消后停止重试和兜底。`share-media-service` 管理封面和背景。
+- AI 文案与导出显式选择公开字段，预览与导出复用 `toPublicExportCard`。公开类型位于 `share-export-types.ts`，`share-export-render.ts`、`share-gallery-styles.ts`、`share-gallery-runtime.ts` 分别维护 HTML、CSS 和浏览器交互。校验模块不反向定义渲染依赖的类型。
 
 <a id="account-security"></a>
 ## 账户与访问保护
@@ -106,7 +111,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 | `npm run test:coverage` | 模块测试与覆盖率门槛 |
 | `npm run build` | 生成 Prisma 客户端、前置检查与生产构建 |
 | `npm run test:security` / `test:card` / `test:share` / `test:showcase` / `test:management` / `test:scout` / `test:export` | 隔离数据与模拟服务下的业务、安全及导出验证 |
-| `npm run test:studio` | 用隔离数据库和模拟服务验证选卡补图、队列恢复、校验时额度不足、异常预览、有限重试和图片版本冲突，不调用在线模型 |
+| `npm run test:studio` | 用隔离数据库和模拟服务验证本次取景、选卡暂停、判卡复用、单独复核、收费确认、队列中断恢复、额度不足和图片版本冲突，不调用在线模型 |
 | `npm run test:ui` | 中英文、主题、窗口尺寸与严格截图比较 |
 | `npx playwright test tests/ui/group-photo.spec.mjs tests/ui/group-photo-ai.spec.mjs` | 复查四种合影构图、四款摄影样式混排、手动校准和模拟展台精修 |
 | `npm run test:desktop` / `test:desktop:ai` / `test:desktop:collection` / `test:desktop:account` / `test:proxy:pac` | 桌面启动、AI 删除、回顾／展馆、登录／锁屏／IPC 和真实 PAC 规则 |
@@ -118,9 +123,9 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 
 `npm run test:export` 包含 999、1,000、1,001、2,250 和 10,000 张合成档案的回归，核对导出范围、档案和流水关联以及制图和分享入口。
 
-先完成生产构建再启动界面测试；UI 使用一个工作进程及隔离数据库，避免同时启动两套 UI 测试。使用锁文件对应的 Playwright Chromium；已有浏览器缓存时配置 `PLAYWRIGHT_BROWSERS_PATH`。截图须逐张核对有意变化后再更新，不能用放宽阈值或仅截图代替比较。
+先完成生产构建，再用锁文件对应的 Playwright Chromium 运行界面测试。已有浏览器缓存时配置 `PLAYWRIGHT_BROWSERS_PATH`。UI 使用单个工作进程和隔离数据库。桌面测试可能准备新构建，应与浏览器测试串行执行。测试中请勿同时启动第二套 UI 测试、重建或清理 `.next`。逐张确认有意的截图变化再更新基线，保留严格比较。
 
-桌面验收可能自动准备构建，应与浏览器验收串行运行。界面回归期间不得重建或清理 `.next`，以免运行中的服务器引用已经移除的脚本，造成无效回归结果。
+桌面账户、AI 与收藏回顾测试共用 [launchTestDesktop](../scripts/test-desktop-session.js)，按本次启动日志判断就绪。账户测试从未登录状态开始，其他两组先在隔离目录登录测试账户并切换语言。
 
 测试不得依赖个人收藏或真实 API Key。合成数据的规模、机器条件和测量方式须随结果记录，不能把函数速度当作整页速度，也不能将一次采样当作通用性能保证。既有观测保存在[历史基准](./history/development.md#data-benchmarks)。
 
@@ -130,7 +135,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 - 每条现行规则只在[对应指南](./README.md)维护一次。两份 README 保留产品介绍、当前版本、下载与本地启动方式，功能说明直接链接到指南。
 - 在[文档首页](./README.md#current-release)维护当前版本变化、兼容性和验证范围，保留 `current-release` 锚点。发布文件、签名和哈希以该提交的构建清单和 GitHub 发布页为准，测试日志留在本机或 Actions。
 - 开始下一版时，将已发布版本说明并入[发布归档](./history/releases.md)，保留版本锚点，在[双语历史](./history/README.md)追加一行。历史数据保持原样。
-- 同步更新中英文入口、应用内版本信息和文档索引。运行 `npm run check:docs` 和 `npm run check:metadata` 核对链接、锚点、历史覆盖和版本号。
+- 同步更新中英文入口、应用内版本信息和文档索引。两份 README 和文档首页的下载链接指向同一已发布版本，源码版本可先行。用 `npm run check:docs` 和 `npm run check:metadata` 核对链接、锚点、历史覆盖、版本号和文件名。
 
 <a id="windows-distribution"></a>
 ## Windows 分发与签名
@@ -206,22 +211,18 @@ npm.cmd run release:win
 <a id="windows-发布流程"></a>
 ### 发布流程
 
-在取得发布授权后，将最终提交推送到 master。等待该提交的 GitHub Quality 工作流中 `release-check` 通过，再从干净工作区打包。脚本通过 GitHub CLI 按提交号核对检查结果。修改源码或锁文件需要重新检查。版本标签、构建清单和发布页必须指向同一提交。
+将最终提交推送到 master，等待同一提交的 GitHub Quality 工作流中 `release-check` 通过，再从干净工作区打包。发布脚本通过 GitHub CLI 按提交号核对检查结果。源码或锁文件更改后重新检查。发布时，版本标签、构建清单和发布页须指向同一提交。
 
-`npm run release:win` 会依次：
+| 命令 | 覆盖范围 |
+| --- | --- |
+| `npm run release:win` | 完整流程，执行源码检查、生产构建、打包与包内实测 |
+| `npm run release:win:package` | 适用于已完成源码验收的重新打包。校对依赖与锁文件，生成 Prisma 客户端并重建生产版本。跳过完整源码检查和包内运行测试，保留依赖审计、结构、版本、签名、大小及哈希校验 |
+| `node scripts/release-win.js --package-only --plan` | 只显示执行计划 |
+| `npm run package:win` | 本地基础打包，仅生成安装版 |
 
-1. 检查签名配置；没有凭据时选择未签名模式，有完整凭据时选择对应签名模式。
-2. 本地与 CI 先运行全部依赖审计，达到 high 门槛即停止。审计通过后执行完整测试、编码检查和生产构建。仅打包模式也会先执行审计。
-3. 使用 electron-builder 生成 Windows 安装版。
-4. 签名模式验证安装器和主程序的签名者与 RFC 3161 时间戳；未签名模式验证两者均为 `NotSigned`。
-5. 检查包内桌面图标与静态 favicon 是否和源 ICO 逐字节一致，运行卡牌、分享、数据管理、流式导出 HTTP 流程及包内健康端点冒烟测试；启动实际桌面，检查安全设置和编辑返回筛选结果。
-6. 生成便携 ZIP 和 SHA-256 校验值，并再次验证 ZIP 内主程序与本次签名模式一致。
+完整流程先检查签名配置和全部依赖，审计达到 high 门槛即停止。源码检查通过后用 electron-builder 生成安装版，核验安装器与主程序的签名状态，逐字节比对桌面图标和 favicon。包内复测覆盖健康端点、卡牌、分享、数据管理、流式导出和实际桌面操作。最后生成便携 ZIP 与 SHA-256 清单，复核压缩包内主程序的签名状态。
 
-`npm run package:win` 只执行基础 electron-builder 打包，适合本机快速检查。对外发布应使用 `npm run release:win`，即使没有证书，也能获得完整门禁、冒烟测试、便携 ZIP 和 SHA-256 清单。
-
-已完成源码验收、仅需重新生成分发文件时，可显式执行 `npm run release:win:package`。该模式校对已安装依赖与锁文件，生成 Prisma 客户端和新的生产构建，跳过完整源码检查及包内运行测试，保留结构、版本、签名状态、大小和 SHA-256 校验。`node scripts/release-win.js --package-only --plan` 只显示执行计划，不构建或修改分发文件。默认完整流程不受影响。
-
-脚本以 `scripts/release-plan.js` 中的文件名规则生成安装包、便携 ZIP 和 `SHA256SUMS.txt`。`dist/release-<版本>.json` 记录提交、源码及锁文件哈希、构建 ID、依赖版本、签名模式、文件大小、哈希和实际执行的检查。发布前重新读取最终文件核对清单。仅打包模式另行记录 GitHub 检查和包内实测结果。
+脚本以 `scripts/release-plan.js` 中的文件名规则生成安装包、便携 ZIP 和 `SHA256SUMS.txt`。`dist/release-<版本>.json` 记录提交、GitHub Quality 链接与结果、源码及锁文件哈希、构建 ID、依赖版本、签名模式、产物大小、哈希和实际执行的检查。源码清单与架构检查共用目录及根模块定义，包含 `proxy.ts`。发布前重新读取最终文件核对清单。
 
 <a id="windows-github-actions"></a>
 ### GitHub Actions

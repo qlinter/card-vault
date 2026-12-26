@@ -6,9 +6,9 @@ Card Vault is a local-first Windows sports-card collection application built wit
 
 ## Current version
 
-Source version `1.8.1` fixes large imports and exports, amount parsing and duplicate detection. It adds backup verification and aligns valuation reminders and app icons. See the [v1.8.1 notes](./docs/README.md#current-release).
+Source version `1.8.2` adds per-card framing, model comparisons and double-sided albums. It also improves Showcase search, card selection for sharing and guest browsing. See the [v1.8.2 notes](./docs/README.md#current-release).
 
-Find the Windows x64 installer `card-vault-1.8.0-setup.exe`, portable archive `card-vault-1.8.0-portable.zip` and SHA-256 checksums on the [`1.8.0` release page](https://github.com/qlinter/card-vault/releases/tag/v1.8.0). Make a [full backup](./docs/data-guide.md#backup) before upgrading.
+Find the Windows x64 installer `card-vault-1.8.1-setup.exe`, portable archive `card-vault-1.8.1-portable.zip` and SHA-256 checksums on the [`1.8.1` release page](https://github.com/qlinter/card-vault/releases/tag/v1.8.1). Make a [full backup](./docs/data-guide.md#backup) before upgrading.
 
 ## Main capabilities
 
@@ -35,6 +35,4 @@ Alternatively, run `start-desktop.bat`. See [Development and maintenance](./docs
 
 ## Documentation
 
-The [documentation index](./docs/README.md) links current rules by feature. Everyday instructions are available inside the application under Settings → Help & version → User guide.
-
-The complete bilingual summaries, original release results and development records are centralized in [Version history](./docs/history/README.md), rather than duplicated in both READMEs. Read [Data management and backups](./docs/data-guide.md) before upgrading, moving computers or restoring data.
+Browse the [documentation index](./docs/README.md) by feature or see [Version history](./docs/history/README.md) for bilingual summaries, release results and development records. In the app, open Settings → Help & version → User guide.

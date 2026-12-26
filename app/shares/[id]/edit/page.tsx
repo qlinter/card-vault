@@ -1,7 +1,6 @@
 import { UiText } from "@/components/ui-text";
 import { updateShareCollectionAction } from "@/app/actions/shares";
 import { ShareCollectionForm } from "@/components/share-collection-form";
-import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import { toScalar } from "@/lib/query-params";
 import { resolveSuccessMessage, shareEditSuccessMessages } from "@/lib/feedback-messages";
@@ -15,16 +14,7 @@ type EditSharePageProps = {
 export default async function EditSharePage({ params, searchParams }: EditSharePageProps) {
   const { id } = await params;
   const query = await searchParams;
-  const [share, cards] = await Promise.all([
-    prisma.shareCollection.findUnique({
-      where: { id },
-      include: {
-        sections: { orderBy: { sortOrder: "asc" } },
-        items: { orderBy: { sortOrder: "asc" } }
-      }
-    }),
-    loadShareCatalog()
-  ]);
+  const { share, catalog } = await loadShareCatalog(id);
 
   if (!share) {
     notFound();
@@ -46,7 +36,7 @@ export default async function EditSharePage({ params, searchParams }: EditShareP
         </div>
       </div>
       {success ? <p className="note-ok"><UiText text={success} /></p> : null}
-      <ShareCollectionForm action={updateShareCollectionAction.bind(null, share.id)} cards={cards} share={share} error={error} />
+      <ShareCollectionForm action={updateShareCollectionAction.bind(null, share.id)} catalog={catalog} share={share} error={error} />
     </div>
   );
 }

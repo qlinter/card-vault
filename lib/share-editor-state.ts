@@ -1,4 +1,4 @@
-import type { ShareCardDraft } from "../components/share-card-picker.tsx";
+import type { ShareCardDraft } from "./share-picker.ts";
 import type { ShareThemeValues } from "./share-theme-domain.ts";
 import { parseSharePresentation, sanitizeSharePresentationCards, type SharePresentation } from "./share-presentation.ts";
 import { normalizeShareSectionLayout, type ShareSectionDraft } from "./share-sections.ts";
@@ -44,6 +44,21 @@ export function moveId(ids: readonly string[], id: string, direction: -1 | 1): s
   return reorderIds(ids, id, ids[target]);
 }
 
+// Adding a card must not renumber existing custom sort values or erase edits
+// made before the checkbox was ticked. Explicit moves still normalize the order.
+export function addSharePick(
+  selectedIds: readonly string[], cardId: string, drafts: Record<string, ShareCardDraft>
+): Record<string, ShareCardDraft> {
+  const draft = drafts[cardId] ?? { sortOrder: "", displayTitle: "", displayDescription: "" };
+  const requested = Number.parseInt(draft.sortOrder, 10);
+  if (Number.isSafeInteger(requested) && requested > 0) return drafts;
+  const last = selectedIds.reduce((highest, id, index) => {
+    const rank = Number.parseInt(drafts[id]?.sortOrder ?? "", 10);
+    return Math.max(highest, Number.isSafeInteger(rank) && rank > 0 ? rank : index);
+  }, 0);
+  return { ...drafts, [cardId]: { ...draft, sortOrder: String(last + 1) } };
+}
+
 export function normalizeCardOrder(
   selectedIds: readonly string[],
   drafts: Record<string, ShareCardDraft>
@@ -71,15 +86,18 @@ export function parseShareEditorDraft(value: string, allowedCardIds: readonly st
     const selectedIds = Array.isArray(snapshot.selectedIds)
       ? [...new Set(snapshot.selectedIds.filter((id): id is string => typeof id === "string" && allowed.has(id)))]
       : [];
+    const selected = new Set(selectedIds);
     const rawDrafts = snapshot.drafts && typeof snapshot.drafts === "object" ? snapshot.drafts : {};
-    const drafts = Object.fromEntries(allowedCardIds.map((cardId) => {
-      const draft = rawDrafts[cardId];
-      return [cardId, {
+    // v1 drafts previously contained every card. Keep edited fields only, including
+    // changes entered before ticking a card; unopened cards no longer need a slot.
+    const drafts: Record<string, ShareCardDraft> = Object.fromEntries(Object.entries(rawDrafts)
+      .filter(([id, item]) => allowed.has(id) && (selected.has(id) || text(item?.displayTitle) ||
+        text(item?.displayDescription) || (text(item?.sortOrder) && item.sortOrder !== "0")))
+      .map(([id, draft]) => [id, {
         sortOrder: text(draft?.sortOrder),
         displayTitle: text(draft?.displayTitle),
         displayDescription: text(draft?.displayDescription)
-      }];
-    }));
+      }]));
     const values: Partial<Record<keyof ShareThemeValues, unknown>> =
       snapshot.themeValues && typeof snapshot.themeValues === "object" ? snapshot.themeValues : {};
     const sections: ShareSectionDraft[] = Array.isArray(snapshot.sections)
@@ -89,7 +107,7 @@ export function parseShareEditorDraft(value: string, allowedCardIds: readonly st
           description: text(section?.description),
           layout: normalizeShareSectionLayout(section?.layout),
           cardIds: Array.isArray(section?.cardIds)
-            ? [...new Set(section.cardIds.filter((id): id is string => typeof id === "string" && selectedIds.includes(id)))]
+            ? [...new Set(section.cardIds.filter((id): id is string => typeof id === "string" && selected.has(id)))]
             : []
         }))
       : [];
@@ -99,7 +117,8 @@ export function parseShareEditorDraft(value: string, allowedCardIds: readonly st
       savedAt: text(parsed.savedAt) || new Date(0).toISOString(),
       snapshot: {
         selectedIds,
-        drafts: normalizeCardOrder(selectedIds, drafts),
+        drafts: selectedIds.length === snapshot.selectedIds?.length && selectedIds.every(id => drafts[id])
+          ? drafts : normalizeCardOrder(selectedIds, drafts),
         themeValues: {
           title: text(values.title),
           subtitle: text(values.subtitle),

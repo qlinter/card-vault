@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { UiText, UiElement } from "./ui-text";
+import { CountUnit, UiText, UiElement } from "./ui-text";
 import { dataHref, dataGroupCount, attributeDrillQuery } from "@/lib/portfolio-navigation";
 import { cardAttributeFields, type StructureField, type DataWorkspace } from "@/lib/portfolio-workspace-types";
 import type { PortfolioSnapshot, PortfolioAllocation, PortfolioFilterInput } from "@/lib/portfolio-analysis";
@@ -30,7 +30,7 @@ function StructureTable({ rows, label, currency, totalValue, continuation = fals
       const share = row.valuedCount && totalValue > 0 ? row.value / totalValue * 100 : null;
       return <tr key={row.name}>
         <td>{row.href && row.count ? <Link href={row.href}><UiText text={row.name} /></Link> : <UiText text={row.name} />}<div className={styles.bar}><i style={{ width: `${share || 0}%` }} /></div></td>
-        <td className={styles.numeric}><span>{row.count}</span>{row.soldCount && row.soldHref ? <Link className={styles.soldNote} href={row.soldHref}><UiText text="已售" /> {row.soldCount} <UiText text="项" /></Link> : null}</td>
+        <td className={styles.numeric}><span>{row.count}</span>{row.soldCount && row.soldHref ? <Link className={styles.soldNote} href={row.soldHref}><UiText text="已售" /> {row.soldCount} <CountUnit count={row.soldCount} unit="项" /></Link> : null}</td>
         <td className={styles.numeric}>{row.quantity}</td>
         <td className={styles.numeric}>{row.valuedCount ? money(row.value, currency) : "–"}</td>
         <td className={styles.numeric}>{formatPercentage(share, { fractionDigits: 1 })}</td>
@@ -81,7 +81,7 @@ export function PortfolioStructureView({ snapshot, physical, closed, attributes,
     <div className={styles.tableWrap}>
       <StructureTable {...tableProps} rows={rows.slice(0, 5)} />
       {rows.length > 5 ? <details key={dimension[0]} className={styles.structureMore}>
-        <summary><span className={styles.moreClosed}><UiText text="查看全部" /> · {rows.length} <UiText text="项" /></span><span className={styles.moreOpen}><UiText text="收起" /></span></summary>
+        <summary><span className={styles.moreClosed}><UiText text="查看全部" /> · {rows.length} <CountUnit count={rows.length} unit="项" /></span><span className={styles.moreOpen}><UiText text="收起" /></span></summary>
         <StructureTable {...tableProps} rows={rows.slice(5)} continuation />
       </details> : null}
     </div>

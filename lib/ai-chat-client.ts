@@ -21,6 +21,7 @@ export type AiChatRequest = {
   temperature?: number;
   operation: string;
   timeoutMs?: number;
+  singleAttempt?: boolean;
   signal?: AbortSignal;
   responseFormat?: "json_object";
   onRoute?: (route: AiRouteDiagnostic) => void;
@@ -123,7 +124,7 @@ export async function requestAiChat(settings: ActiveAiSettings, request: AiChatR
       try {
         response = await fetchAi(url, requestInit(tokenField, includeTemperature, includeResponseFormat), settings.proxy, request.onRoute);
         detail = response.ok ? "" : redactAiError(await response.text(), settings.apiKey);
-        if (response.ok) break;
+        if (response.ok || request.singleAttempt) break;
         if (includeTemperature && isUnsupportedParameter(detail, "temperature")) {
           includeTemperature = false;
           compatibilityRetryCount += 1;
@@ -146,7 +147,7 @@ export async function requestAiChat(settings: ActiveAiSettings, request: AiChatR
         }
         break;
       } catch (error) {
-        if (signal.aborted || transientRetryCount >= 2) throw error;
+        if (request.singleAttempt || signal.aborted || transientRetryCount >= 2) throw error;
         await wait(retryDelay(null, transientRetryCount), signal);
         transientRetryCount += 1;
       }

@@ -2,7 +2,7 @@ import { aiServiceLimit } from "@/lib/ai-service-limit";
 import { accountStatus } from "@/lib/account-server";
 import { getStudioAiSettings } from "@/lib/ai-settings";
 import { studioMiniMaxModels } from "@/lib/ai-settings-core";
-import { extractModelIds, modelEntries } from "@/lib/ai-models";
+import { extractModelIds, modelEntries, studioReaderModels } from "@/lib/ai-models";
 import { fetchAi } from "@/lib/ai-fetch";
 
 function fail(result: string, status = 502) {
@@ -46,7 +46,7 @@ export async function POST(request: Request) {
     const models = provider === "minimax"
       ? studioMiniMaxModels.filter(model => ids.some(id => id.toLowerCase() === model.toLowerCase()))
       : ids.filter(id => /^(?:gpt-image-\d[\w.-]*|chatgpt-image-latest)$/.test(id));
-    return Response.json({ result: "ready", models });
+    return Response.json({ result: "ready", models, readerModels: studioReaderModels(entries, provider) }, { headers: { "Cache-Control": "private, no-store" } });
   } catch {
     return fail("network");
   }

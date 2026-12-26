@@ -173,7 +173,7 @@ export function CardEntryQueuePanel({
         <label className="field">
           <span><UiText text={"图片分组方式"} /></span>
           <select name="pairingMode" defaultValue="pairs">
-            <option value="pairs"><UiText text={"按选择顺序两张一组（正面 / 背面）"} /></option>
+            <option value="pairs"><UiText text={"按顺序配对（正面 / 背面）"} /></option>
             <option value="single"><UiText text={"每张图片单独一项"} /></option>
           </select>
         </label>

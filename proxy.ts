@@ -44,7 +44,7 @@ export function proxy(request: NextRequest): NextResponse {
   if (!publicRoute) {
     const status = createAccountStore().status(request.cookies.get(ACCOUNT_COOKIE)?.value, request.cookies.get(GUEST_COOKIE)?.value);
     const isRead = ["GET", "HEAD"].includes(request.method);
-    const guestRoute = pathname === "/showcase" || pathname === "/api/immersive"
+    const guestRoute = pathname === "/showcase" || pathname === "/api/immersive" || pathname === "/api/showcase/groups"
       || /^\/(?:showcase\/cards|media|thumbnails)\/[^/]+$/.test(pathname);
     if (!status.authenticated && !(status.guest && isRead && guestRoute)) {
       const isDocument = isRead && request.headers.get("sec-fetch-dest") === "document";

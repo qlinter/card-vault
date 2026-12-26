@@ -1,3 +1,4 @@
+import { parseStudioEntry } from "./studio-framing";
 import type { Prisma } from "@prisma/client";
 import { assertDraftVersion, draftVersion } from "./card-write-guards";
 import {
@@ -27,7 +28,7 @@ function draftSummary(draft: { id: string; valuesJson: string; updatedAt: Date }
 }
 
 export async function draftImageContext(client: Pick<Prisma.TransactionClient, "cardEntryQueueImage">, json: string) {
-  let data: {frontChoice?: unknown; queueItemId?: unknown; queuedImageRotations?: unknown};
+  let data: {studioEntry?: unknown; frontChoice?: unknown; queueItemId?: unknown; queuedImageRotations?: unknown};
   try { data = JSON.parse(json) ?? {}; } catch { data = {}; }
   const frontChoice: string | undefined = typeof data.frontChoice === "string" ? data.frontChoice : undefined;
   let queueItemId = normalizeCardEntryId(data.queueItemId);
@@ -37,7 +38,7 @@ export async function draftImageContext(client: Pick<Prisma.TransactionClient, "
     const image = await client.cardEntryQueueImage.findUnique({ where: { id: queuedFront }, select: { itemId: true } });
     queueItemId = image?.itemId;
   }
-  return { frontChoice, queueItemId, missingQueue: Boolean(queuedFront && !queueItemId), queuedImageRotations: parseCardImageRotations(data.queuedImageRotations ?? {}) };
+  return { studioEntry:parseStudioEntry(data.studioEntry), frontChoice, queueItemId, missingQueue: Boolean(queuedFront && !queueItemId), queuedImageRotations: parseCardImageRotations(data.queuedImageRotations ?? {}) };
 }
 
 export async function saveCardEntryDraft(input: {
@@ -49,6 +50,7 @@ export async function saveCardEntryDraft(input: {
   images?: File[];
   imageRotations?: unknown;
   frontChoice?: unknown;
+  studioEntry?: unknown;
 }) {
   const id = input.id ? normalizeCardEntryId(input.id) : undefined;
   if (input.id && !id) throw new Error("草稿编号无效。");
@@ -80,7 +82,8 @@ export async function saveCardEntryDraft(input: {
       const queueItemId = context?.queueItemId ?? requestedQueue;
       const queuedImageRotations = queueItemId ? parseCardImageRotations(input.queuedImageRotations ?? context?.queuedImageRotations ?? {}) : undefined;
       const frontChoice = typeof input.frontChoice === "string" ? input.frontChoice.slice(0, 140) : context?.frontChoice;
-      const merged = { ...data, valuesJson: JSON.stringify({ ...JSON.parse(data.valuesJson), frontChoice, draftImages: images, queueItemId, queuedImageRotations }) };
+      const studioEntry=input.studioEntry==null ? (uploaded ? undefined : context?.studioEntry) : parseStudioEntry(input.studioEntry);
+      const merged = { ...data, valuesJson: JSON.stringify({ ...JSON.parse(data.valuesJson), studioEntry, frontChoice, draftImages: images, queueItemId, queuedImageRotations }) };
       return current ? tx.cardEntryDraft.update({ where: { id: current.id }, data: merged }) : tx.cardEntryDraft.create({ data: merged });
     });
     if (uploaded) await Promise.all(previous.map(image => removeCardImageIfExists(image.path)));

@@ -7,6 +7,7 @@ import { resolvePositionCollectionStatus } from "@/lib/position-accounting";
 import { closedStatusMessage, assertCollectionStatusQuantity } from "@/lib/card-quantity";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
+import { parseStudioEntry, type StudioEntry } from "@/lib/studio-framing";
 import { enqueueStudioImage, runStudioQueue } from "@/lib/studio-worker";
 import { studioFile, removeStudioFile } from "@/lib/studio-images";
 import { redirect } from "next/navigation";
@@ -38,8 +39,15 @@ export type CreateCardFormState = {
   expectedVersion?: string;
 };
 
-async function scheduleStudioImage(cardId: string) {
-  try { if (await enqueueStudioImage(cardId, undefined, false, true)) after(runStudioQueue); }
+async function scheduleStudioImage(cardId:string,entry?:StudioEntry,photoId?:string) {
+  if (entry?.mode==="skip") return;
+  try {
+    const options={style:entry?.style,frame:entry?.frame,photo:photoId ? {id:photoId} : undefined};
+    if (await enqueueStudioImage(cardId,undefined,false,entry?.mode!=="generate",options)) {
+      after(runStudioQueue);
+      return true;
+    }
+  }
   catch { console.warn("Studio image pending; generation can be resumed in AI settings."); }
 }
 
@@ -57,7 +65,11 @@ export async function createCardFormAction(
 
   try {
     const files = readCardImageFiles(formData);
-    const { card, usedQueueItemId } = await createCardEntry({
+    const rawEntry=formData.get("studioEntry");
+    const entry=parseStudioEntry(rawEntry);
+    // An invalid preference can never turn a save-only request into a paid job.
+    const result=await createCardEntry({
+      studioSource:entry?.source,
       submissionId,
       values,
       files,
@@ -68,7 +80,9 @@ export async function createCardFormAction(
       draftVersion: String(formData.get("draftVersion") ?? ""),
       queueItemId
     });
-    await scheduleStudioImage(card.id);
+    const {card,usedQueueItemId}=result;
+    const scheduled="studioPhotoId" in result && result.studioPhotoId && (rawEntry===null || entry)
+      ? await scheduleStudioImage(card.id,entry,result.studioPhotoId) : false;
     let nextQueueItemId: string | undefined;
     if (usedQueueItemId) {
       try {
@@ -88,6 +102,7 @@ export async function createCardFormAction(
     } else {
       const params = new URLSearchParams({ success: "created" });
       if (nextQueueItemId) params.set("queue", nextQueueItemId);
+      if (scheduled) params.set("studio",card.id);
       redirectPath = `/cards/new?${params.toString()}`;
     }
   } catch (error) {

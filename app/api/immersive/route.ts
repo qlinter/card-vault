@@ -45,8 +45,9 @@ export async function GET(request: NextRequest) {
     const spec = rawSpec === null ? undefined : normalizeRecapSpec(JSON.parse(rawSpec), now);
     const id = params.get("id");
     const cursor = params.get("cursor");
+    // Use the whole wall filter. Truncating a long group can silently select a different card.
     const scope = spec ? recapWhere(spec) : toShowcaseWhere({
-      q: params.get("q")?.slice(0, 160), group: params.get("group")?.slice(0, 160)
+      q: params.get("q")?.trim() || undefined, group: params.get("group")?.trim() || undefined
     }, guest);
     const conditions: Prisma.CardWhereInput[] = [scope];
     if (guest && cursor && !id && !await prisma.card.findFirst({ where: { AND: [scope, { id: cursor }] }, select: { id: true } })) {

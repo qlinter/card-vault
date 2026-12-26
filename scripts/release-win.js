@@ -9,7 +9,7 @@ const {
 const { resolveWindowsSigning } = require("./windows-signing");
 const { inspectAuthenticodeSignature, verifyAuthenticodeSignature } = require("./authenticode");
 const { verifyPackagedApplication } = require("./packaged-app");
-const { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies, releaseManifest } = require("./release-plan");
+const { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, verifyInstalledDependencies, verifiedQualityRun, releaseManifest } = require("./release-plan");
 
 const rootDir = path.resolve(__dirname, "..");
 const packageJson = require(path.join(rootDir, "package.json"));
@@ -137,10 +137,9 @@ async function main() {
     throw new Error("正式打包需要干净的工作区，以确保产物对应已检查的提交。");
   }
   const checks = JSON.parse(execFileSync("gh", ["run", "list", "--workflow", "quality.yml", "--event", "push",
-    "--branch", "master", "--commit", commit, "--limit", "1", "--json", "headSha,status,conclusion"], options));
-  if (checks[0]?.headSha !== commit || checks[0].status !== "completed" || checks[0].conclusion !== "success") {
-    throw new Error("当前提交的 GitHub Quality 检查尚未通过。");
-  }
+    "--branch", "master", "--commit", commit, "--limit", "1", "--json", "headSha,status,conclusion,url"], options));
+  const githubQuality = verifiedQualityRun(commit, checks[0]);
+  process.stdout.write(`GitHub Quality passed for ${commit} · ${githubQuality.url}\n`);
   const versions = verifyInstalledDependencies(rootDir);
   if (plan.checks !== "required") run("npm.cmd", ["run", "audit:all"]);
   if (plan.checks === "required") run("npm.cmd", ["run", "check:release"], { env: { CARD_VAULT_UI_SCREENSHOT_MODE: "compare" } });
@@ -193,7 +192,7 @@ async function main() {
   run("node", ["scripts/verify-release-artifacts.js"], {
     env: { CARD_VAULT_EXPECTED_SIGNING_MODE: signing.mode === "unsigned" ? "unsigned" : "signed" }
   });
-  fs.writeFileSync(manifestPath, JSON.stringify(releaseManifest(rootDir, plan, versions, { signingMode: signing.mode, artifacts }), null, 2) + "\n");
+  fs.writeFileSync(manifestPath, JSON.stringify(releaseManifest(rootDir, plan, versions, { signingMode: signing.mode, artifacts, githubQuality }), null, 2) + "\n");
 
   process.stdout.write(`\nWindows ${signing.mode === "unsigned" ? "unsigned " : "signed "}release completed.\n`);
   process.stdout.write(`${path.basename(checksumPath)} written.\n`);

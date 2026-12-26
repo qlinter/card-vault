@@ -47,7 +47,7 @@ test("studio configuration keeps model lookup separate from paid generation and 
     const body = route.request().postDataJSON();
     checks.push(body);
     const models = body.provider==="openai" ? ["gpt-image-1.5","gpt-image-2"] : ["MiniMax-H3-Image-Highspeed"];
-    await route.fulfill({ json: { result: "ready", models: body.action==="models" ? models : undefined } });
+    await route.fulfill({ json: { result: "ready", models: body.action==="models" ? models : undefined, readerModels:["reader-1","reader-2"] } });
   });
   await page.route("**/api/studio", async route => {
     if (route.request().method() === "POST") {
@@ -77,9 +77,15 @@ test("studio configuration keeps model lookup separate from paid generation and 
   await expect(panel.getByLabel("生图专用密钥")).toHaveValue("");
   await panel.getByLabel("生图专用密钥").fill("fixture-studio");
   await actions.nth(1).click();
-  await expect(panel.getByText("已读取 2 个图片模型。")).toBeVisible();
+  await expect(panel.getByText("已读取 2 个读图模型、2 个生图模型。")).toBeVisible();
   expect(checks[1]).toEqual({action:"models",provider:"openai",source:"independent",key:"fixture-studio"});
   await expect(panel.getByLabel("图片模型",{exact:true})).toHaveValue("gpt-image-2");
+  const advanced=panel.locator(".cv-routes");
+  await advanced.locator(".cv-advanced-toggle").click();
+  await expect(advanced.getByLabel("读图模型").locator("option[value=reader-1]")).toHaveCount(1);
+  await expect(advanced.getByLabel("生图模型").locator('option[value="gpt-image-2"]')).toHaveCount(1);
+  await expect(advanced.getByLabel("读图模型").locator('option[value="gpt-image-2"]')).toHaveCount(0);
+  await advanced.locator(".cv-advanced-toggle").click();
   await panel.getByLabel("选择图片模型").selectOption("gpt-image-1.5");
   await expect(panel.getByLabel("图片模型",{exact:true})).toHaveValue("gpt-image-1.5");
   expect(await page.evaluate(()=>window.__studioDraft)).toBeUndefined();
@@ -152,7 +158,7 @@ test("studio configuration keeps model lookup separate from paid generation and 
   await panel.getByLabel("密钥来源").selectOption("independent");
   await panel.getByLabel("生图专用密钥").fill("fixture-mini");
   await actions.nth(1).click();
-  await expect(panel.getByText("已读取 1 个图片模型。")).toBeVisible();
+  await expect(panel.getByText("已读取 2 个读图模型、1 个生图模型。")).toBeVisible();
   expect(checks[2]).toEqual({action:"models",provider:"minimax",source:"independent",key:"fixture-mini"});
   await panel.getByRole("button",{name:"保存设置"}).click();
   const draft=await page.evaluate(()=>window.__studioDraft.studio);
@@ -195,4 +201,90 @@ test("task filters include manual and flagged previews and cancel only the chose
   await page.getByRole("button",{name:/查看生成任务/}).click();
   await expect(status).toHaveValue("all");
   await expect(cards).toHaveCount(5);
+});
+
+test("changing the default service never forwards a style-specific model to a different provider",async({page})=>{
+  await page.addInitScript(()=>{
+    window.cardVaultDesktop={getAiSettings:async()=>({studio:{provider:"openai",routes:{
+      classic:{imageModel:"image-dedicated"}, archive:{readerModel:"reader-dedicated"},
+      match:{imageProvider:"minimax",imageModel:"image-mini"}
+    }}}),saveAiSettings:async draft=>{window.__studioDraft=draft;return draft;}};
+  });
+  await page.goto("/settings?section=ai#ai-settings",{waitUntil:"networkidle"});
+  const studio=page.locator(".studio-configuration");
+  const panel=studio.locator(".cv-routes");
+  await studio.getByRole("combobox",{name:"生图服务",exact:true}).selectOption("minimax");
+  await expect(studio.locator(".cv-other-service")).toContainText("经典展馆、私藏档案 使用 OpenAI");
+  await panel.locator(".cv-advanced-toggle").click();
+  await expect(panel.getByLabel("单卡生图")).toHaveValue("openai");
+  await expect(panel.getByLabel("生图模型")).toHaveValue("image-dedicated");
+  await panel.getByLabel("要设置的样式").selectOption("archive");
+  await expect(panel.getByLabel("判卡与核对")).toHaveValue("openai");
+  await expect(panel.getByLabel("读图模型")).toHaveValue("reader-dedicated");
+  await expect(panel.getByLabel("单卡生图")).toHaveValue("");
+  await panel.getByLabel("要设置的样式").selectOption("album");
+  await expect(panel.getByLabel("单卡生图")).toHaveValue("");
+  await expect(panel.getByLabel("生图模型")).toHaveValue("");
+  await panel.getByLabel("生图模型").selectOption("@manual");
+  await panel.getByLabel("生图模型").fill("manual-image");
+  await panel.getByText("恢复默认模型").click();
+  await expect(panel.getByRole("combobox",{name:"生图模型",exact:true})).toHaveValue("");
+  await studio.getByRole("button",{name:"保存设置",exact:true}).click();
+  await expect.poll(()=>page.evaluate(()=>window.__studioDraft?.studio?.routes)).toEqual({
+    classic:{imageModel:"image-dedicated",imageProvider:"openai"},
+    archive:{readerModel:"reader-dedicated",readerProvider:"openai"},
+    match:{imageProvider:"minimax",imageModel:"image-mini"}
+  });
+});
+
+test("studio lists stay separate across services and stale key lookups never change a menu",async({page})=>{
+  await page.addInitScript(()=>{
+    window.cardVaultDesktop={getAiSettings:async()=>({
+      studio:{keySource:"independent",minimaxKeySource:"independent",model:"studio-1"}
+    })};
+    const original=window.fetch.bind(window);
+    window.lookups=[];
+    window.fetch=(url,options)=>{
+      if(url!=="/api/studio/connection") return original(url,options);
+      const command=JSON.parse(options.body);
+      window.lookups.push(command);
+      if(command.provider==="minimax") return Promise.resolve(Response.json({result:"ready",models:["MiniMax-H3-Image"],readerModels:["reader-mini"]}));
+      if(command.key==="first-key") return new Promise(resolve=>{
+        window.completePrevious=()=>resolve(Response.json({result:"ready",models:["stale"],readerModels:["old-reader"]}));
+      });
+      if(command.key==="error-key")return Promise.resolve(Response.json({result:"access"},{status:502}));
+      return Promise.resolve(Response.json({result:"ready",models:["studio-2"],readerModels:["reader-openai"]}));
+    };
+  });
+  await page.goto("/settings?section=ai#ai-settings",{waitUntil:"networkidle"});
+  const studio=page.locator(".studio-configuration");
+  const advanced=studio.locator(".cv-routes");
+  const secret=studio.getByLabel("生图专用密钥");
+  const load=studio.locator(".ai-actions").getByRole("button",{name:"读取模型"});
+  const reader=advanced.getByLabel("读图模型");
+  const image=advanced.getByLabel("生图模型");
+  await advanced.locator(".cv-advanced-toggle").click();
+  await advanced.getByLabel("判卡与核对").selectOption("minimax");
+  await secret.fill("first-key");
+  await load.click();
+  await expect.poll(()=>page.evaluate(()=>window.lookups.length)).toBe(2);
+  await secret.fill("second-key");
+  await load.click();
+  await expect(reader.locator("option[value=reader-mini]")).toHaveCount(1);
+  await reader.selectOption("reader-mini");
+  await image.selectOption("studio-2");
+  await page.evaluate(()=>window.completePrevious());
+  await expect(image.locator("option[value=stale]")).toHaveCount(0);
+  await expect(reader.locator("option[value=reader-openai]")).toHaveCount(0);
+  await expect(image).toHaveValue("studio-2");
+  await expect(advanced.getByText("对比模型效果")).toBeDisabled();
+  await secret.fill("error-key");
+  await load.click();
+  await expect(studio.getByRole("status")).toContainText("请检查密钥及权限");
+  await expect(reader).toHaveValue("reader-mini");
+  await expect(image).toHaveValue("studio-2");
+  const commands=await page.evaluate(()=>window.lookups);
+  expect(commands).toHaveLength(6);
+  for(const cmd of commands.filter(x=>x.provider==="minimax")) expect(cmd).toEqual({provider:"minimax",source:"independent",action:"models"});
+  expect(commands.filter(x=>x.provider==="openai").map(x=>x.key)).toEqual(["first-key","second-key","error-key"]);
 });

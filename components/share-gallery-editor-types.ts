@@ -1,4 +1,4 @@
-import type { ShareCardDraft, SharePickerCard } from "@/components/share-card-picker";
+import type { ShareCardDraft, SharePickerCard } from "@/lib/share-picker";
 import type { ShareThemeField, ShareThemeValues } from "@/lib/share-theme-domain";
 import type { SharePresentation } from "@/lib/share-presentation";
 import type { ShareGalleryTemplateId } from "@/lib/share-templates";
@@ -81,6 +81,7 @@ export type ShareGalleryCardsPanelProps = Pick<
   | "cards"
   | "drafts"
   | "presentation"
+  | "onPresentationChange"
   | "onFeaturedCardChange"
   | "onDraftChange"
   | "onMoveCard"

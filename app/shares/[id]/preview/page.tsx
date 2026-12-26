@@ -1,3 +1,5 @@
+import { parseSharePresentation } from "@/lib/share-presentation";
+import { albumPreviewUrl } from "@/lib/studio-album";
 import { loadSharePublication } from "@/lib/share-catalog-service";
 import { UiText, UiElement } from "@/components/ui-text";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
@@ -25,7 +27,11 @@ export default async function PreviewSharePage({ params }: PreviewSharePageProps
   }
 
   const studio = await prefersStudioImages();
-  const imagesByItem = await mapCardAssets(share.items, ({ card }) => showcasePhotos(card, studio));
+  const albums=new Map(parseSharePresentation(share.presentationConfig).albums?.map(album=>[album.cardId,album]));
+  const imagesByItem = await mapCardAssets(share.items, async ({ card }) => {
+    const album=albums.get(card.id);
+    return album ? [{path:albumPreviewUrl(album),rotation:0,id:card.id}] : showcasePhotos(card,studio);
+  });
   const content = publicationContent(share);
   const customCover = share.coverImagePath?.startsWith("/share-covers/") ? share.coverImagePath : null;
   const customBackground = share.backgroundImagePath?.startsWith("/share-backgrounds/")
@@ -35,7 +41,7 @@ export default async function PreviewSharePage({ params }: PreviewSharePageProps
     toPublicExportCard({
       item,
       href: `#card-${item.cardId}`,
-      images: imagesByItem[index].map(image => previewImage(image.path, image.rotation))
+      images: imagesByItem[index].map(image => ({...previewImage(image.path, image.rotation),album:albums.has(item.cardId)}))
     })
   );
   const data: ExportData = {

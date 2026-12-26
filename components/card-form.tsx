@@ -34,7 +34,7 @@ export function CardForm({
   returnTo,
   formRef,
   draftId, draftVersion,
-  draftImages, initialFrontChoice,
+  draftImages, initialFrontChoice, initialStudioEntry, studioDefaults,
   editVersion, ledgerStatus,
   onSubmit,
   onInvalid,
@@ -128,6 +128,7 @@ export function CardForm({
             rotation: image.rotation
           }))}
           queuedImages={queuedImages}
+          studioDefaults={studioDefaults} initialStudioEntry={initialStudioEntry}
           draftImages={draftImages} initialFrontChoice={initialFrontChoice}
         >
           <section className="entry-ai-primary full">{recognitionPanel}</section>

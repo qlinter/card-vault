@@ -2,8 +2,10 @@ import sharp from "sharp";
 import { after, NextResponse } from "next/server";
 import { maxStoredImageBytes } from "@/lib/card-image-limits.js";
 import { accountStatus } from "@/lib/account-server";
-import { cancelWaitingJob, enqueueStudioImage, manageStudioJobs, runStudioQueue } from "@/lib/studio-worker";
-import { StudioConflictError, studioInventory, singleStudioStatus, readStudioPreview, reviewStudioImage, uploadStudioPreview } from "@/lib/studio-images";
+import { studioStyles } from "@/lib/ai-settings-core";
+import { parseFrame, type StudioFrame } from "@/lib/studio-framing";
+import { cancelWaitingJob, continueStudioJob, enqueueStudioImage, manageStudioJobs, runStudioQueue } from "@/lib/studio-worker";
+import { StudioConflictError, studioInventory, singleStudioStatus, readStudioEvidence, readStudioPreview, reviewStudioImage, uploadStudioPreview } from "@/lib/studio-images";
 
 export async function GET(request: Request) {
   if (!(await accountStatus()).authenticated) return new Response(null, { status: 403 });
@@ -14,6 +16,10 @@ export async function GET(request: Request) {
     return bytes ? new Response(new Uint8Array(bytes), { headers: { "Content-Type": "image/png", "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } }) : new Response(null, { status: 404 });
   }
   const id = params.get("id");
+  if (id && params.has("evidence")) {
+    const bytes=await readStudioEvidence(id,params.get("evidence") ?? "");
+    return bytes ? new Response(new Uint8Array(bytes), {headers:{"Content-Type":"image/jpeg","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"}}) : new Response(null,{status:404});
+  }
   if (id && params.get("download")==="jpg") {
     const info = await singleStudioStatus(id);
     const bytes = info?.ready && await readStudioPreview(info.version,false,params.get("v") ?? info.assetVersion);
@@ -67,10 +73,24 @@ export async function POST(request: Request) {
       return NextResponse.json({ok:true});
     }
     if (typeof id !== "string" || !id || id.length > 128) return new Response(null, { status: 400 });
+    const bad=()=>NextResponse.json({error:"请选择有效的原照、取景和样式。"},{status:400});
+    const frame:StudioFrame|null=body.frame===undefined ? {} : parseFrame(body.frame);
+    if (!frame || body.style!==undefined && !studioStyles.includes(body.style)) return bad();
+    if (body.photo!==undefined && (typeof body.photo?.id!=="string" || !body.photo.id || body.photo.id.length>128 ||
+        typeof body.photo?.version!=="string" || !/^[a-f0-9]{64}$/.test(body.photo.version))) return bad();
+    const photo=body.photo ? {id:body.photo.id,version:body.photo.version} : undefined;
     switch (body.action) {
+      case "confirm": case "second-look": case "recheck":
+        if (typeof body.token!=="string" || typeof body.version!=="string" || body.action!=="confirm" && body.acceptCost!==true) return bad();
+        if (!await continueStudioJob({id,action:body.action,token:body.token,version:body.version,
+          candidate:body.candidate,inputToken:body.inputToken,frame,photo})) {
+          return NextResponse.json({error:"任务或原照已变更，请刷新并核对选区。"},{status:409});
+        }
+        after(runStudioQueue);
+        break;
       case undefined: case "redo":
         if (typeof body.version !== "string" || !body.version) return new Response(null, {status:400});
-        if (await enqueueStudioImage(id, body.version, body.action==="redo")) after(runStudioQueue);
+        if (await enqueueStudioImage(id, body.version, body.action==="redo",false,{frame,photo,style:body.style})) after(runStudioQueue);
         break;
       case "adopt": case "discard":
         await reviewStudioImage(id, body.version, body.candidate, body.action === "adopt", body.assetVersion); break;

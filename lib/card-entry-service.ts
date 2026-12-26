@@ -18,6 +18,7 @@ export async function createCardEntry(input: {
   values: CardFormValues;
   files: File[];
   frontChoice?: string;
+  studioSource?: string;
   newImageRotations?: CardImageRotation[];
   queuedImageRotations?: Record<string, CardImageRotation>;
   draftId?: string;
@@ -56,7 +57,7 @@ export async function createCardEntry(input: {
   let imagePaths = await saveCardUploads(files);
   let completedDraftImages: DraftImage[] = [];
   try {
-    const card = await prisma.$transaction(async (transaction) => {
+    const {card,studioPhotoId} = await prisma.$transaction(async (transaction) => {
       // Reserve the unique submission identity before reading/consuming a queue or draft.
       // SQLite serializes this write; a losing retry returns the committed card below.
       const created = await transaction.card.create({ data: { id: cardId, ...cardData, holdingQuantity: initialQuantity } });
@@ -84,6 +85,11 @@ export async function createCardEntry(input: {
       const first = input.frontChoice || pictures[0].key;
       if (!pictures.some(image => image.key === first)) throw new Error("请选择有效的首图。");
       await transaction.cardImage.createMany({ data: pictures.map(({ key, ...image }, index) => ({ cardId, ...image, sortOrder: key === first ? 0 : index + 1 })) });
+      const studioKey=input.studioSource ?? first;
+      const studioIndex=pictures.findIndex(image=>image.key===studioKey);
+      const studioPhoto=studioIndex<0 ? null : await transaction.cardImage.findFirst({
+        where:{cardId,sortOrder:studioKey===first ? 0 : studioIndex+1},select:{id:true}
+      });
       await createInitialFinancialHistory(
         transaction,
         created.id,
@@ -114,11 +120,11 @@ export async function createCardEntry(input: {
           });
         }
       }
-      return created;
+      return {card:created,studioPhotoId:studioPhoto?.id};
     });
     imagePaths = [];
     await Promise.all(completedDraftImages.map(image => removeCardImageIfExists(image.path)));
-    return { card, usedQueueItemId: queueItemId };
+    return { card, studioPhotoId, usedQueueItemId: queueItemId };
   } catch (error) {
     // Another request can have committed while this request was preparing its images.
     const committed = await prisma.card.findUnique({ where: { id: cardId } });

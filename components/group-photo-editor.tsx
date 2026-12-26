@@ -114,7 +114,7 @@ export function GroupPhotoEditor({ catalog }: { catalog: PhotoCatalog }) {
         {shownCards.map(card => <li key={card.id}>
           <label className="group-card-label">
             <input type="checkbox" checked={selected.has(card.id)} onChange={() => toggle(card.id)} />
-            <span className="group-card-thumb"><ShowcaseImage src={card.thumb ?? undefined} alt="" /></span>
+            <span className="group-card-thumb"><ShowcaseImage src={card.thumb ?? undefined} alt={card.thumb ? "" : en ? "No studio image" : "暂无展馆图"} /></span>
             <span><strong>{card.name}</strong><span>{card.title}</span>
               {card.visibility !== "public" && <small>{card.visibility === "private" ? en ? "Private" : "私密" : en ? "Unlisted" : "仅链接可见"}</small>}</span>
           </label>

@@ -155,6 +155,27 @@ test.describe("English interface", () => {
     });
   }
 
+  test("share counts align across sports and follow the current search", async ({ page }) => {
+    await page.goto("/shares/new", { waitUntil: "networkidle" });
+    const heading = page.locator(".share-section-head .muted").first();
+    await expect(heading).toHaveText("Selected 0 of 3");
+    const search = page.locator(".share-card-search input");
+    await search.fill("Jordan Lee");
+    await expect(heading).toHaveText("Matched 1 of 3 · 0 selected");
+    const counts = page.locator(".share-sport-group > summary small");
+    await expect(counts).toHaveText(["1 / 1", "0 / 1", "0 / 1"]);
+    for (const width of [1440, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      const rights = await counts.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().right));
+      expect(Math.max(...rights) - Math.min(...rights)).toBeLessThan(1);
+    }
+    await page.locator(".share-card-select input").first().check();
+    await search.fill("Alex Morgan");
+    await expect(heading).toHaveText("Matched 1 of 3 · 1 selected");
+    await search.fill("");
+    await expect(heading).toHaveText("Selected 1 of 3");
+  });
+
   test("language switch updates the live interface and persists the choice", async ({ page }) => {
     await page.goto("/", { waitUntil: "networkidle" });
     await expect(page.locator("html")).toHaveAttribute("lang", "en");

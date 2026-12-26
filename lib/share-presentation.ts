@@ -1,3 +1,5 @@
+import { parseAlbums, type StudioAlbum } from "./studio-album.ts";
+
 export const shareLayouts = [
   {
     id: "stage",
@@ -61,6 +63,7 @@ export type SharePresentation = {
   imageFit: ShareImageFit;
   textScale: ShareTextScale;
   featuredCardIds: string[];
+  albums?:StudioAlbum[];
 };
 
 export const maxShareFeaturedCards = 6;
@@ -126,7 +129,8 @@ export function sanitizeSharePresentationCards(
   const allowed = new Set(allowedCardIds);
   return {
     ...presentation,
-    featuredCardIds: presentation.featuredCardIds.filter((cardId) => allowed.has(cardId))
+    featuredCardIds: presentation.featuredCardIds.filter((cardId) => allowed.has(cardId)),
+    ...(presentation.albums ? {albums:presentation.albums.filter(album=>allowed.has(album.cardId))} : {})
   };
 }
 
@@ -146,8 +150,10 @@ export function parseSharePresentation(value: unknown): SharePresentation {
     ? (record.backgroundPosition as Record<string, unknown>)
     : {};
 
+  const albums=parseAlbums(record.albums);
   return {
     version: 3,
+    ...(albums.length ? {albums} : {}),
     templateId: normalizeChoice(record.templateId, templateIds, defaultSharePresentation.templateId),
     layout: normalizeShareLayout(record.layout),
     backgroundPosition: {
@@ -174,6 +180,7 @@ export function createSharePresentation(input: {
   imageFit?: unknown;
   textScale?: unknown;
   featuredCardIds?: unknown;
+  albums?: unknown;
 }): SharePresentation {
   return parseSharePresentation({
     version: 3,
@@ -188,10 +195,17 @@ export function createSharePresentation(input: {
     density: input.density,
     imageFit: input.imageFit,
     textScale: input.textScale,
+    albums:input.albums,
     featuredCardIds: input.featuredCardIds
   });
 }
 
 export function serializeSharePresentation(presentation: SharePresentation): string {
   return JSON.stringify(parseSharePresentation(presentation));
+}
+
+export function publicPresentation(presentation:SharePresentation):SharePresentation {
+  const safe={...presentation};
+  delete safe.albums;
+  return safe;
 }

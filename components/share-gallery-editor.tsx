@@ -149,6 +149,7 @@ export function ShareGalleryEditor({
               cards={cards}
               drafts={drafts}
               presentation={presentation}
+              onPresentationChange={onPresentationChange}
               onFeaturedCardChange={onFeaturedCardChange}
               onDraftChange={onDraftChange}
               onMoveCard={onMoveCard}

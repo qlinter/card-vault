@@ -24,3 +24,24 @@ export async function readRequestText(request: Request, limit: number, message =
     reader.releaseLock();
   }
 }
+
+export function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export async function readJsonObject(request: Request, limit: number): Promise<
+  { status: 200; body: Record<string, unknown> } | { status: 400 | 413 }
+> {
+  try {
+    const body: unknown = JSON.parse(await readRequestText(request, limit));
+    return isJsonObject(body) ? { status: 200, body } : { status: 400 };
+  } catch (error) {
+    return { status: error instanceof RequestTooLargeError ? 413 : 400 };
+  }
+}
+
+export function isCardIdBatch(value: unknown, maxCount: number, maxIdLength: number): value is string[] {
+  return Array.isArray(value) && value.length > 0 && value.length <= maxCount &&
+    value.every(id => typeof id === "string" && id.length > 0 && id.length <= maxIdLength) &&
+    new Set(value).size === value.length;
+}

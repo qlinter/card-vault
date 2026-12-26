@@ -1,14 +1,17 @@
 "use client";
 
-import { UiText, UiElement } from "@/components/ui-text";
+import { CountUnit, UiText, UiElement } from "@/components/ui-text";
 import type { ShareGalleryCardsPanelProps } from "@/components/share-gallery-editor-types";
+import { shareCardDraft } from "@/lib/share-picker";
+import { ShareCardTextFields, ShareSortField } from "./share-card-fields";
+import { StudioAlbumButton } from "./studio-album-editor";
 import { maxShareFeaturedCards } from "@/lib/share-presentation";
 
 export function ShareGalleryCardsPanel({
   cards,
   drafts,
   presentation,
-  onFeaturedCardChange,
+  onFeaturedCardChange, onPresentationChange,
   onDraftChange,
   onMoveCard,
   onReorderCard,
@@ -19,15 +22,11 @@ export function ShareGalleryCardsPanel({
     <section className="panel share-section share-editor-v2-panel">
       <div className="share-section-head">
         <h2><UiText text={"单卡展示编辑"} /></h2>
-        <span className="muted">{cards.length}<UiText text={" 张卡牌"} /></span>
+        <span className="muted">{cards.length} <CountUnit count={cards.length} unit="张" /></span>
       </div>
       <div className="share-item-editor">
         {cards.map((card) => {
-          const draft = drafts[card.id] ?? {
-            sortOrder: String(card.sortOrder),
-            displayTitle: card.displayTitle,
-            displayDescription: card.displayDescription
-          };
+          const draft = drafts[card.id] ?? shareCardDraft(card);
           const isFeatured = presentation.featuredCardIds.includes(card.id);
           const featuredLimitReached = !isFeatured && presentation.featuredCardIds.length >= maxShareFeaturedCards;
           return (
@@ -59,22 +58,16 @@ export function ShareGalleryCardsPanel({
                   <UiElement as="button" uiAttributes={["title"]} type="button" className="icon-btn" title="下移卡牌" onClick={() => onMoveCard(card.id, 1)} disabled={cards.at(-1)?.id === card.id}>↓</UiElement>
                 </UiElement>
               </div>
-              <label className="field share-sort-field">
-                <span><UiText text={"排序"} /></span>
-                <input type="number" value={draft.sortOrder} onChange={(event) => onDraftChange(card.id, { sortOrder: event.target.value })} />
-              </label>
-              <label className="field">
-                <span><UiText text={"展示标题"} /></span>
-                <input value={draft.displayTitle} placeholder={card.cardTitle} onChange={(event) => onDraftChange(card.id, { displayTitle: event.target.value })} />
-              </label>
-              <label className="field full">
-                <span><UiText text={"卡牌故事（公开）"} /></span>
-                <textarea
-                  value={draft.displayDescription}
-                  placeholder={card.publicDescription || "写下这张卡为何重要；留空时使用卡牌公开描述"}
-                  onChange={(event) => onDraftChange(card.id, { displayDescription: event.target.value })}
-                />
-              </label>
+              <ShareSortField card={card} draft={draft} onDraftChange={onDraftChange} />
+              <ShareCardTextFields card={card} draft={draft} onDraftChange={onDraftChange} full />
+              <div className="full cv-toolbar">
+                <StudioAlbumButton id={card.id} album={presentation.albums?.find(item=>item.cardId===card.id)}
+                  onChange={album=>onPresentationChange(current=>{
+                    const albums=(current.albums ?? []).filter(item=>item.cardId!==card.id);
+                    if (album) albums.push(album);
+                    return {...current,albums};
+                  })} />
+              </div>
               <label className="share-featured-toggle full">
                 <input
                   type="checkbox"

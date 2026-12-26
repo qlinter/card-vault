@@ -5,6 +5,7 @@ import { SettingsSubsection } from "./settings-subsection";
 import { useLanguage } from "./language-provider";
 import { fetchInventory, postStudio, useStudioPolling, type Inventory } from "./studio-client";
 import { StudioReviewDialog, type ReviewCard } from "./studio-review-dialog";
+import { StudioProgress } from "./studio-progress";
 import { StudioBatchDialog } from "./studio-batch-dialog";
 import { studioReason, studioStyleLabel } from "@/lib/studio-messages";
 
@@ -40,14 +41,14 @@ export function StudioRecovery({ hasKey, dirty, revision, children }: { hasKey: 
     finally { setBusy(false); }
   }
 
-  const states=en ? {waiting:"Waiting",running:"Generating",done:"Complete",review:"Awaiting review",failed:"Failed"}
-    : {waiting:"等待生成",running:"正在生成",done:"已完成",review:"待确认",failed:"生成失败"};
+  const states=en ? {input:"Check photo",waiting:"Waiting",running:"Generating",done:"Complete",review:"Awaiting review",failed:"Failed"}
+    : {input:"待确认原照",waiting:"等待生成",running:"正在生成",done:"已完成",review:"待确认",failed:"生成失败"};
   const edit=(id:string)=>"/cards/"+encodeURIComponent(id)+"/edit#studio-image";
   const ordered = [...running, ...queued, ...finished.reverse()];
-  type Filter = "all" | "active" | "review" | "failed" | "done" | "stale";
+  type Filter = "input" | "all" | "active" | "review" | "failed" | "done" | "stale";
   const [filter,setFilter] = useState<Filter>("all");
   const filters = {
-    all:en?"All jobs":"全部任务", active:en?"In progress":"进行中", review:states.review,
+    input:states.input, all:en?"All jobs":"全部任务", active:en?"In progress":"进行中", review:states.review,
     failed:states.failed, done:states.done, stale:en?"Stale":"已失效"
   };
   const feedback=loadFailed ? (en?"Could not load jobs.":"任务读取失败。") : error;
@@ -84,6 +85,7 @@ export function StudioRecovery({ hasKey, dirty, revision, children }: { hasKey: 
           {en?"Generate missing images":"补生成展馆图"}
         </button>}
       </div>
+      {inventory.input>0 && <button type="button" className="studio-review-link" onClick={()=>showJobs("input")}>{states.input} <strong>{inventory.input}</strong></button>}
       {inventory.review>0 ? <button type="button" className="studio-review-link" onClick={()=>showJobs("review")}>{states.review} <strong>{inventory.review}</strong></button>
         : <span>{states.review} <strong>0</strong></span>}
       <button type="button" className="btn btn-secondary studio-generate" onClick={()=>showJobs("all")}>
@@ -120,9 +122,12 @@ export function StudioRecovery({ hasKey, dirty, revision, children }: { hasKey: 
         {job.stale ? <span>{job.title || (en?"Deleted card":"已删除卡牌")}</span> : <a href={edit(job.id)}>{job.title}</a>}
         <span className="studio-job-state">{job.stale ? filters.stale : states[job.state]}
           {canReview(job) && reviewButton(job.id)}
-          {job.state==="waiting" && <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>act("cancel",job.token)}>{en?"Cancel":"取消"}</button>}
+          {job.state==="input" && !job.stale && <a className="btn btn-secondary" href={edit(job.id)}>{en?"Adjust":"调整取景"}</a>}
+          {(job.state==="waiting" || job.state==="input") && <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>act("cancel",job.token)}>{en?"Cancel":"取消"}</button>}
         </span>
-        <small>{studioStyleLabel(job,en)} · {job.imageModel}{job.reason && " · "+studioReason(job.reason,en)}</small>
+        <small>{studioStyleLabel(job,en)} · {job.readerModel && job.readerModel+" / "}{job.imageModel}
+          {job.reason && " · "+studioReason(job.reason,en)}{job.inputReason && " · "+studioReason(job.inputReason,en)}
+          <StudioProgress state={job.state} progress={job.progress}/></small>
       </div>)}
       {review && <StudioReviewDialog {...review} onClose={()=>{
         setReview(undefined);

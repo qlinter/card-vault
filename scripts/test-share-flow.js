@@ -31,7 +31,7 @@ async function submitExport(baseUrl, html, submitLabel, exportMode) {
   });
 }
 
-async function submitShareEdit(baseUrl, editPage) {
+async function submitShareEdit(baseUrl, editPage, albums=[]) {
   const formData = new FormData();
   appendActionFields(formData, editPage, '<form class="share-form"');
 
@@ -48,6 +48,7 @@ async function submitShareEdit(baseUrl, editPage) {
     imageFit: "contain",
     textScale: "large",
     featuredCardIdsJson: JSON.stringify(["e2e-card-1"]),
+    albumsJson:JSON.stringify(albums),
     coverMode: "auto",
     subtitle: "编辑后副标题",
     description: "编辑后简介。",
@@ -343,6 +344,64 @@ async function main() {
     assertIncludes(exportedIndex, "srcset=", "响应式图片来源");
     assertIncludes(exportedIndex, "重点卡故事", "重点卡故事");
 
+    // Albums are an explicit per-share choice. Test the real rendering endpoint,
+    // saved preview, static package and Drop package against the same photos.
+    const sharp=require("sharp"),assert=require("node:assert/strict");
+    const setup=new DatabaseSync(dbPath);
+    try {
+      for(const [id,color] of [["face","#ae4033"],["reverse","#244881"]]) {
+        await sharp({create:{width:320,height:480,channels:3,background:color}}).png().toFile(path.join(dataDir,"uploads",id+".png"));
+        setup.prepare("INSERT INTO CardImage (id,cardId,path,rotation,sortOrder) VALUES (?,?,?,0,?)")
+          .run("private-"+id,"e2e-card-1","/media/"+id+".png",id==="face"?2:3);
+      }
+    } finally {setup.close();}
+    const cardStatus=await (await fetch(baseUrl+"/api/studio?id=e2e-card-1")).json();
+    const side=id=>{
+      const photo=cardStatus.photos.find(p=>p.id==="private-"+id);
+      return {id:photo.id,version:photo.version,rotation:0,confirmed:true};
+    };
+    const album={cardId:"e2e-card-1",tone:"ivory",front:side("face"),back:side("reverse")};
+    const view=data=>fetch(baseUrl+"/api/studio/album?view="+encodeURIComponent(JSON.stringify(data)));
+    assert.equal((await view({...album,back:album.front})).status,400);
+    assert.equal((await view({...album,front:{...album.front,confirmed:false}})).status,400);
+    assert.equal((await view({...album,cardId:"another-card"})).status,409);
+    const paired=await view(album);
+    assert.equal(paired.status,200);
+    assert.equal(paired.headers.get("x-album-layout"),"paired");
+    const stacked=await view({...album,tone:"slate",front:{...album.front,rotation:90},back:{...album.back,rotation:270}});
+    assert.equal(stacked.headers.get("x-album-layout"),"stacked");
+    const changedPage=await fetchPage(baseUrl,"/shares/e2e-share-1/edit");
+    const savedAlbum=await submitShareEdit(baseUrl,changedPage,[album]);
+    assert.equal(savedAlbum.headers.get("location"),"/shares?success=updated");
+    const albumPreview=await fetchPage(baseUrl,"/shares/e2e-share-1/preview");
+    assertIncludes(albumPreview,"/api/studio/album?view=","双面画册预览");
+    for(const mode of ["static","drop"]) {
+      const response=await submitExport(baseUrl,await fetchPage(baseUrl,"/shares/e2e-share-1/export"),"生成分享包",mode);
+      const location=response.headers.get("location");
+      assert.ok(location.includes("success="+mode),location);
+      const folder=new URL(location,baseUrl).searchParams.get("path");
+      const output=fs.readFileSync(path.join(folder,"assets","data.json"),"utf8");
+      assert.doesNotMatch(output,/private-face|private-reverse|\/media\/|\/api\/studio|confirmed|\.png"|front\.id/);
+      assert.ok(!output.includes(album.front.version));
+      const data=JSON.parse(output);
+      assert.equal(data.presentation.albums,undefined);
+      assert.equal(data.cards[0].images.length,1);
+      assert.equal(data.cards[0].images[0].album,true);
+      assert.deepEqual(fs.readdirSync(path.join(folder,"assets","images")).filter(f=>f.startsWith("1-")).sort(),["1-album-thumb.webp","1-album.webp"]);
+      const meta=await sharp(fs.readFileSync(path.join(folder,data.cards[0].images[0].src))).metadata();
+      assert.ok(meta.width>meta.height);
+      assertIncludes(fs.readFileSync(path.join(folder,"index.html"),"utf8"),"object-fit:contain","画册完整显示");
+      assert.ok(fs.existsSync(folder+".zip"));
+    }
+    const changedPhoto=new DatabaseSync(dbPath);
+    changedPhoto.prepare("UPDATE CardImage SET rotation=90 WHERE id='private-reverse'").run();
+    changedPhoto.close();
+    assert.equal((await view(album)).status,409);
+    const exportNames=()=>fs.readdirSync(path.join(dataDir,"exports")).sort();
+    const beforeStale=exportNames();
+    const stale=await submitExport(baseUrl,await fetchPage(baseUrl,"/shares/e2e-share-1/export"),"生成分享包","static");
+    assert.ok(!String(stale.headers.get("location")).includes("success=static"));
+    assert.deepEqual(exportNames(),beforeStale,"A changed album must leave no partial share package.");
     console.log("Share flow HTTP E2E passed: list, new, edit save, preview, and validated Cloudflare Drop export.");
   } finally {
     stopServer(serverProcess);

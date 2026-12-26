@@ -7,6 +7,8 @@ import sharp from "sharp";
 type StudioSettings = ReturnType<typeof getStudioAiSettings>;
 
 export function studioVisionSettings(settings: StudioSettings) {
+  const reader = settings.reader;
+  if (reader) return { provider:reader.provider, endpoint:reader.imageBase+"/chat/completions", model:reader.model, apiKey:reader.apiKey, proxy:settings.proxy };
   if (settings.provider === "minimax") return { provider:"minimax" as const, endpoint:settings.imageBase+"/chat/completions",
     model:"MiniMax-M4",apiKey:settings.apiKey,proxy:settings.proxy };
   return { provider: "openai" as const, endpoint: settings.imageBase+"/chat/completions", model: builtInAiProviders.openai.model, apiKey: settings.apiKey, proxy: settings.proxy };

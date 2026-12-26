@@ -2,38 +2,17 @@
 
 import { UiText, UiElement } from "@/components/ui-text";
 import { useMemo, useState } from "react";
-
-import type { ShareThemeCard } from "@/lib/share-theme-domain";
-
-export type SharePickerCard = ShareThemeCard & {
-  visibility: string;
-  tags: string | null;
-  imagePath: string | null;
-  thumbnailPath?: string | null;
-  imageRotation: number;
-  selected: boolean;
-  sortOrder: number;
-  displayTitle: string;
-  displayDescription: string;
-};
-
-export type ShareCardDraft = {
-  sortOrder: string;
-  displayTitle: string;
-  displayDescription: string;
-};
+import { ShareCardTextFields, ShareSortField } from "./share-card-fields";
+import { shareCardDraft, sharePickerSearchLimit, type ShareCardDraft } from "@/lib/share-picker";
+import { useSharePicker, type ShareCatalogState } from "./use-share-catalog";
 
 type ShareCardPickerProps = {
-  cards: SharePickerCard[];
+  source: ShareCatalogState;
   selectedIds: string[];
   drafts: Record<string, ShareCardDraft>;
   onSelectionChange: (cardId: string, selected: boolean) => void;
   onDraftChange: (cardId: string, patch: Partial<ShareCardDraft>) => void;
 };
-
-function value(input: string | null | undefined): string {
-  return input ?? "";
-}
 
 function visibilityText(input: string): string {
   switch (input) {
@@ -46,124 +25,60 @@ function visibilityText(input: string): string {
   }
 }
 
-function searchableText(card: SharePickerCard): string {
-  return [
-    card.playerName,
-    card.cardTitle,
-    card.sport,
-    card.team,
-    card.year,
-    card.brand,
-    card.productLine,
-    card.subsetName,
-    card.parallel,
-    card.cardNumber,
-    card.serialNumber,
-    card.serialRange,
-    card.gradingCompany,
-    card.grade,
-    card.certNumber,
-    card.tags
-  ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
-}
-
-function groupTitle(sport: string): string {
-  return sport.trim() || "未分类";
-}
-
-export function ShareCardPicker({ cards, selectedIds, drafts, onSelectionChange, onDraftChange }: ShareCardPickerProps) {
-  const [query, setQuery] = useState("");
-  const [expandedSports, setExpandedSports] = useState<Set<string>>(() => new Set());
+export function ShareCardPicker({ source, selectedIds, drafts, onSelectionChange, onDraftChange }: ShareCardPickerProps) {
   const [expandedOverrides, setExpandedOverrides] = useState<Set<string>>(() => new Set());
-  const [limits, setLimits] = useState<Record<string, number>>({});
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const normalizedQuery = query.trim().toLowerCase();
-  const searchable = useMemo(() => cards.map((card) => ({ card, text: searchableText(card) })), [cards]);
-  const visibleIds = useMemo(() => new Set(
-    searchable.filter(({ text }) => !normalizedQuery || text.includes(normalizedQuery)).map(({ card }) => card.id)
-  ), [searchable, normalizedQuery]);
-  const visibleCount = visibleIds.size;
-  const groups = useMemo(() => {
-    const grouped = new Map<string, SharePickerCard[]>();
-    for (const card of cards) {
-      const sport = groupTitle(card.sport);
-      const group = grouped.get(sport);
-      if (group) group.push(card);
-      else grouped.set(sport, [card]);
-    }
-    return [...grouped.entries()].sort(([a], [b]) => a.localeCompare(b));
-  }, [cards]);
-
-  function setSportExpanded(sport: string, expanded: boolean) {
-    setExpandedSports((current) => {
-      const next = new Set(current);
-      if (expanded) {
-        next.add(sport);
-      } else {
-        next.delete(sport);
-      }
-      return next;
-    });
-  }
-
+  const picker = useSharePicker(source, selectedIds);
   return (
     <section className="panel share-section">
       <div className="share-section-head">
-        <h2><UiText text={"选择卡牌"} /></h2>
-        <span className="muted"><UiText text={"共"} />{cards.length}<UiText text={" 张可选 / 当前显示 "} />{visibleCount}<UiText text={"张"} /></span>
+        <h2><UiText text="选择卡牌" /></h2>
+        <span className="muted" role="status">
+          {picker.loading ? <UiText text="正在加载卡牌…" />
+            : picker.query.trim()
+              ? <UiText text="匹配 {1} / {0} 张，已选 {2} 张" values={[picker.total, picker.visible, selectedIds.length]} />
+              : <UiText text="共 {0} 张可选 / 已选 {1} 张" values={[picker.total, selectedIds.length]} />}
+        </span>
       </div>
 
       <label className="field share-card-search">
-        <span><UiText text={"搜索卡牌"} /></span>
+        <span><UiText text="搜索卡牌" /></span>
         <UiElement as="input" uiAttributes={["placeholder"]}
           type="search"
-          value={query}
-          onChange={(event) => { setQuery(event.target.value); setLimits({}); }}
+          value={picker.query}
+          maxLength={sharePickerSearchLimit}
+          onChange={event => picker.setQuery(event.target.value)}
           placeholder="搜索卡牌主体、卡名、年份、品牌、产品线、评级..."
         />
       </label>
-
-      <div className="share-sport-groups">
-        {groups.map(([sport, groupCards]) => {
-          const matchingCards = groupCards.filter((card) => visibleIds.has(card.id));
-          const visibleInGroup = matchingCards.length;
-          const selectedInGroup = groupCards.filter((card) => selectedSet.has(card.id)).length;
-          const isOpen = normalizedQuery ? visibleInGroup > 0 : expandedSports.has(sport);
-          const limit = limits[sport] ?? 48;
-
+      {picker.error && <div role="alert" className="note-error"><UiText text={picker.error} />{" "}
+        <button type="button" className="btn btn-secondary" onClick={picker.retry}><UiText text="重试" /></button>
+      </div>}
+      <div className="share-sport-groups" aria-busy={picker.loading}>
+        {picker.groups.map(({ sport, open, count, selected, visible, limit, rows }) => {
           return (
             <details
               key={sport}
               className="share-sport-group"
-              open={isOpen}
-              onToggle={(event) => {
-                if (!normalizedQuery) {
-                  setSportExpanded(sport, event.currentTarget.open);
-                }
+              open={open}
+              onToggle={event => {
+                if (event.currentTarget.open !== open) picker.toggle(sport, event.currentTarget.open);
               }}
             >
               <summary>
-                <span>{sport}</span>
+                <span>{sport === "未分类" ? <UiText text="未分类" /> : sport}</span>
                 <small>
-                  {visibleInGroup} / {groupCards.length}<UiText text={"张"} />{selectedInGroup > 0 ? <UiText text={"，已选 {0}"} values={[selectedInGroup]} /> : ""}
+                  <UiText text="{0} / {1} 张" values={[visible, count]} />{selected > 0 ? <UiText text="，已选 {0}" values={[selected]} /> : ""}
                 </small>
               </summary>
               <div className="share-card-picker">
-                {(isOpen ? matchingCards.slice(0, limit) : []).map((card) => {
-                  const visible = visibleIds.has(card.id);
+                {rows.map(card => {
                   const privateHint = visibilityText(card.visibility);
-                  const draft = drafts[card.id] ?? {
-                    sortOrder: String(card.sortOrder),
-                    displayTitle: card.displayTitle,
-                    displayDescription: card.displayDescription
-                  };
+                  const draft = drafts[card.id] ?? shareCardDraft(card);
                   const metadata = [["年份", card.year], ["品牌", card.brand], ["系列", card.productLine], ["评级", [card.gradingCompany, card.grade].filter(Boolean).join(" ")]] as const;
 
                   return (
-                    <article key={card.id} className="share-card-option" hidden={!visible}>
+                    <article key={card.id} className="share-card-option">
                       <label className="share-card-select">
                         <UiElement as="input" uiMessages={{"aria-label": {text:"选择 {0} / {1}",values:[card.playerName,card.cardTitle],translateValues:[]}}}
                           type="checkbox"
@@ -184,14 +99,7 @@ export function ShareCardPicker({ cards, selectedIds, drafts, onSelectionChange,
                       </div>
                       <div className="share-card-actions">
                         <span className={card.visibility === "private" ? "share-private-badge" : "tag"}><UiText text={privateHint} /></span>
-                        <label className="field share-sort-field">
-                          <span><UiText text={"排序"} /></span>
-                          <input
-                            type="number"
-                            value={draft.sortOrder}
-                            onChange={(event) => onDraftChange(card.id, { sortOrder: event.target.value })}
-                          />
-                        </label>
+                        <ShareSortField card={card} draft={draft} onDraftChange={onDraftChange} />
                       </div>
                       <details className="share-card-overrides" open={expandedOverrides.has(card.id)} onToggle={event => {
                         const expanded = event.currentTarget.open;
@@ -204,35 +112,19 @@ export function ShareCardPicker({ cards, selectedIds, drafts, onSelectionChange,
                       }}>
                         <summary><UiText text={"分享展示覆盖"} /></summary>
                         <div className="share-card-override-fields">
-                          <label className="field">
-                            <span><UiText text={"展示标题"} /></span>
-                            <input
-                              value={draft.displayTitle}
-                              placeholder={card.cardTitle}
-                              onChange={(event) => onDraftChange(card.id, { displayTitle: event.target.value })}
-                            />
-                          </label>
-                          <label className="field">
-                            <span><UiText text={"卡牌故事（公开）"} /></span>
-                            <UiElement as="textarea" uiAttributes={card.publicDescription ? [] : ["placeholder"]}
-                              value={draft.displayDescription}
-                              placeholder={value(card.publicDescription) || "写下这张卡为何重要；留空时使用卡牌公开描述"}
-                              onChange={(event) => onDraftChange(card.id, { displayDescription: event.target.value })}
-                            />
-                          </label>
+                          <ShareCardTextFields card={card} draft={draft} onDraftChange={onDraftChange} />
                         </div>
                       </details>
                     </article>
                   );
                 })}
               </div>
-              {isOpen && visibleInGroup > limit ? <button type="button" className="btn btn-secondary share-picker-more" onClick={() => setLimits(current => ({ ...current, [sport]: limit + 48 }))}><UiText text="显示更多（已显示 {0} / {1}）" values={[limit, visibleInGroup]} /></button> : null}
+              {open && visible > limit && rows.length === limit ? <button type="button" className="btn btn-secondary share-picker-more" onClick={() => picker.more(sport, limit)}><UiText text="显示更多（已显示 {0} / {1}）" values={[limit, visible]} /></button> : null}
             </details>
           );
         })}
       </div>
-
-      {visibleCount === 0 ? <p className="muted"><UiText text={"没有找到匹配的卡牌。"} /></p> : null}
+      {!picker.loading && !picker.error && !picker.visible ? <p className="muted"><UiText text="没有找到匹配的卡牌。" /></p> : null}
     </section>
   );
 }

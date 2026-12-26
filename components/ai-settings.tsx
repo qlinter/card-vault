@@ -13,7 +13,8 @@ import { StudioRecovery } from "./studio-recovery";
 import { useLanguage } from "./language-provider";
 import { DisclosureIcon } from "@/components/disclosure-icon";
 import { errorMessage } from "@/lib/feedback-messages";
-import { builtInAiProviders, mapBuiltIns, normalizeProvider, normalizeSettings, publicAiSettings } from "@/lib/ai-settings-core";
+import { studioStyleNames } from "@/lib/studio-messages";
+import { builtInAiProviders, mapBuiltIns, normalizeProvider, normalizeSettings, publicAiSettings, studioModels, studioStyles, validStudioRoute } from "@/lib/ai-settings-core";
 import type { AiProvider, PublicAiSettings, PublicCustomProviderSettings } from "@/lib/ai-settings";
 
 type PublicSettings = PublicAiSettings & { keyRecoveryRequired?: boolean };
@@ -32,6 +33,16 @@ function loadedPublicSettings(value: Partial<PublicSettings>): PublicSettings {
     ...mapBuiltIns(id => ({ ...emptySettings[id], ...value[id] })),
     customProviders: Array.isArray(value.customProviders) ? value.customProviders : []
   };
+}
+
+function hasDefaultStudioKeys(settings: PublicSettings) {
+  const { studio, minimax, openai } = settings;
+  const { imageProvider, readerProvider } = studioModels(studio, studio.routes[studio.style]);
+  const keys = {
+    minimax: studio.minimaxKeySource === "independent" ? studio.hasMinimaxApiKey : minimax.hasApiKey,
+    openai: studio.keySource === "independent" ? studio.hasApiKey : openai.hasApiKey
+  };
+  return keys[imageProvider] && keys[readerProvider];
 }
 
 function providerName(provider: AiProvider): string {
@@ -108,12 +119,11 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
     };
   }, []);
 
+  const invalidStyle = studioStyles.find(style => !validStudioRoute(settings.studio.routes?.[style] ?? {}));
   const savedStudio = savedSettings?.studio;
   const studioDirty = Boolean(studioKey || clearStudioKey || (savedStudio &&
-    (Object.keys(savedStudio) as (keyof typeof savedStudio)[]).some(key => savedStudio[key] !== settings.studio[key])));
-  const savedStudioKey = Boolean(savedStudio && (savedStudio.provider === "minimax"
-    ? savedStudio.minimaxKeySource === "independent" ? savedStudio.hasMinimaxApiKey : savedSettings?.minimax.hasApiKey
-    : savedStudio.keySource === "independent" ? savedStudio.hasApiKey : savedSettings?.openai.hasApiKey));
+    JSON.stringify(savedStudio) !== JSON.stringify(settings.studio)));
+  const savedStudioKey = savedSettings ? hasDefaultStudioKeys(savedSettings) : false;
   const loadMessage = loadError ?? (savedSettings?.keyRecoveryRequired
     ? "检测到已保存的 AI 凭据无法由当前设备解密，请重新输入 API Key 或代理密码并保存；其他设置已保留。" : null);
   const currentCustom = activeCustom(settings);
@@ -200,16 +210,13 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
         customProviders
       };
     });
-    setCustomApiKeys((current) => {
+    function withoutDeleted<T>(current: Record<string, T>) {
       const next = { ...current };
       delete next[deletedId];
       return next;
-    });
-    setClearCustomApiKeys((current) => {
-      const next = { ...current };
-      delete next[deletedId];
-      return next;
-    });
+    }
+    setCustomApiKeys(withoutDeleted);
+    setClearCustomApiKeys(withoutDeleted);
     setMessage("自定义配置已从当前草稿移除，请点击“保存设置”确认删除。");
   }
 
@@ -235,14 +242,14 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
   }
 
   async function handleSave(section: SettingsSection) {
-    if (!window.cardVaultDesktop || !loaded || saving) return;
+    if (!window.cardVaultDesktop || !loaded || saving || (section === "studio" && invalidStyle)) return;
     setSaving(section);
     setSaveMessages(current => ({ ...current, [section]: "" }));
     try {
       const draft = section === "studio"
         ? { studio: {
             provider: settings.studio.provider, automatic: settings.studio.automatic, style: settings.studio.style,
-            archive: settings.studio.archive, album: settings.studio.album, model: settings.studio.model,
+            archive: settings.studio.archive, album: settings.studio.album, model: settings.studio.model, routes: settings.studio.routes,
             keySource: settings.studio.keySource, minimaxModel: settings.studio.minimaxModel, minimaxKeySource: settings.studio.minimaxKeySource,
             [settings.studio.provider === "minimax" ? "minimaxApiKey" : "apiKey"]: clearStudioKey ? "" : studioKey || undefined
           } }
@@ -277,7 +284,7 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
 
   function saveButton(section: SettingsSection) {
     return <button type="button" className="btn btn-secondary" data-save-section={section}
-      disabled={!isDesktop || !loaded || saving !== null} onClick={() => handleSave(section)}>
+      disabled={!isDesktop || !loaded || saving !== null || (section === "studio" && Boolean(invalidStyle))} onClick={() => handleSave(section)}>
       <UiText text={saving === section ? "保存中..." : "保存设置"} />
     </button>;
   }
@@ -380,13 +387,16 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
         </SettingsSubsection>
         <StudioRecovery hasKey={savedStudioKey} dirty={studioDirty} revision={saveRevision}>
           <StudioConfiguration key={saveRevision} saveButton={saveButton("studio")}
-            value={settings.studio} onChange={patch => {
+            value={settings.studio} saved={savedStudio ?? settings.studio} onChange={patch => {
               if (patch.provider || patch.keySource || patch.minimaxKeySource) { setStudioKey(""); setClearStudioKey(false); }
               setSettings(current => ({ ...current, studio: { ...current.studio, ...patch } }));
             }}
             secret={studioKey} onSecret={value => { setStudioKey(value); setClearStudioKey(false); }}
             clear={clearStudioKey} onClear={value => { setClearStudioKey(value); if (value) setStudioKey(""); }}
             disabled={!isDesktop || Boolean(saving)} />
+          {invalidStyle && <small role="alert">{studioStyleNames[invalidStyle][locale==="en"?1:0]} · {locale==="en"
+            ? "Check the model name in Advanced. Use letters, numbers or _ . / : - without spaces."
+            : "请检查高级设置中的模型名，只能使用英文字母、数字和 _ . / : -，不能包含空格。"}</small>}
           {saveFeedback("studio")}
         </StudioRecovery>
         <AiProxySettings value={settings.proxy} onChange={patch => setSettings(current => ({ ...current, proxy: { ...current.proxy, ...patch } }))} password={proxyPassword} onPassword={setProxyPassword} clearPassword={clearProxyPassword} onClearPassword={setClearProxyPassword} disabled={!isDesktop}>

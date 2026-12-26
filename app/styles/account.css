@@ -21,11 +21,14 @@
 .account-guest-settings { display: grid; justify-items: start; gap: .65rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--line); }
 .account-guest-settings :is(.account-hint, .account-error) { margin: 0; }
 .guest-topbar { justify-content: space-between; }
-.guest-identity { display: flex; align-items: baseline; gap: .75rem; }
-.guest-mode-label { color: var(--muted-ink); font-size: var(--text-sm); font-weight: var(--weight-medium); }
 .guest-header-error { margin-block: 0; padding-bottom: .5rem; }
-@media (max-width: 640px) {
-  .guest-identity { flex-direction: column; align-items: flex-start; gap: 0; }
+@media (max-width: 400px) {
+  .guest-topbar { column-gap: .25rem; }
+  .guest-topbar .header-utilities { gap: .25rem; }
+  .guest-topbar .btn { padding-inline: .35rem; }
+}
+@media (max-width: 350px) {
+  .guest-topbar .brand { font-size: var(--text-base); gap: .35rem; }
 }
 .account-recovery { display: grid; gap: .8rem; }
 .account-recovery h2 { font-size: var(--text-lg); margin: 0; }

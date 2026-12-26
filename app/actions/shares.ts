@@ -10,6 +10,8 @@ import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
+import { albumSources } from "@/lib/studio-album-service";
+import { parseAlbums } from "@/lib/studio-album";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
 import { exportShareCollection, ShareExportMode } from "@/lib/share-export";
 import { removeManagedShareImage, saveShareImage } from "@/lib/share-media-service";
@@ -61,6 +63,12 @@ async function collectionData(formData: FormData, cardIds: string[]) {
 
   const uploadedPaths: string[] = [];
   try {
+    const albums=parseAlbums(formData.get("albumsJson"));
+    const allowed=new Set(cardIds);
+    for (const album of albums) {
+      if (!allowed.has(album.cardId)) throw new Error("请重新核对画册对应的卡牌。");
+      await albumSources(album);
+    }
     const coverMode = optionalText(formData, "coverMode") ?? "auto";
     const coverUpload = formData.get("coverImage");
     let coverImagePath =
@@ -96,7 +104,7 @@ async function collectionData(formData: FormData, cardIds: string[]) {
             density: formData.get("density"),
             imageFit: formData.get("imageFit"),
             textScale: formData.get("textScale"),
-            featuredCardIds: formData.get("featuredCardIdsJson")
+            albums, featuredCardIds: formData.get("featuredCardIdsJson")
           }), cardIds)
         ),
         subtitle: optionalText(formData, "subtitle"),

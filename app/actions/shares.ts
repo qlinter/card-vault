@@ -1,11 +1,11 @@
 "use server";
 
 import { cardBatches } from "@/lib/card-batches";
-import { loadSharePublication } from "@/lib/share-catalog-service";
+import { reviewChanged, reviewShareExport } from "@/lib/share-export-review";
 import { requireAccount } from "@/lib/account-server";
 
 import { randomUUID } from "crypto";
-import { assertShareVersion } from "@/lib/share-write-guards";
+import { assertShareVersion, shareEditVersion } from "@/lib/share-write-guards";
 import type { Prisma } from "@prisma/client";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -249,16 +249,18 @@ export async function updateShareCollectionAction(shareId: string, _previousStat
   redirect(redirectPath);
 }
 
-export async function deleteShareCollectionAction(shareId: string): Promise<void> {
+export async function deleteShareCollectionAction(shareId: string, formData: FormData): Promise<void> {
   await requireAccount();
   let redirectPath = "/shares?success=deleted";
 
   try {
-    const existing = await prisma.shareCollection.findUnique({ where: { id: shareId } });
-    if (!existing) {
-      throw new Error("分享集不存在或已删除。");
-    }
-    await prisma.shareCollection.delete({ where: { id: shareId } });
+    if (formData.get("confirmDelete") !== "yes") throw new Error("请先确认删除分享集。");
+    const existing = await prisma.$transaction(async tx => {
+      const share = await tx.shareCollection.findUnique({ where: { id: shareId }, include: { items: true, sections: true } });
+      if (!share) throw new Error("分享集不存在或已删除。");
+      if (shareEditVersion(share) !== formData.get("editVersion")) throw new Error("分享集已更新，本次未删除，请重新核对。");
+      return tx.shareCollection.delete({ where: { id: shareId } });
+    });
     await Promise.all(
       [existing.coverImagePath, existing.backgroundImagePath].map((imagePath) => removeManagedShareImage(imagePath))
     );
@@ -278,16 +280,20 @@ export async function exportShareCollectionAction(shareId: string, formData: For
   try {
     const requestedMode = formData.get("exportMode");
     const mode: ShareExportMode = requestedMode === "static" ? "static" : "drop";
-    const collection = await loadSharePublication(shareId);
-
-    if (!collection) {
+    const studio = await prefersStudioImages();
+    const review = await reviewShareExport(shareId, studio);
+    if (!review) {
       throw new Error("分享集不存在或已删除。");
     }
-    if (collection.items.length === 0) {
+    if (review.version !== formData.get("editVersion")) throw new Error(reviewChanged);
+    if (review.privateCount && formData.get("includePrivate") !== "yes") throw new Error("请确认是否公开所选私密卡。");
+    if (review.collection.items.length === 0) {
       throw new Error("分享集没有选中的卡牌。");
     }
 
-    const result = await exportShareCollection(collection, mode, await prefersStudioImages());
+    const result = await exportShareCollection(review, mode, async () => {
+      if ((await reviewShareExport(shareId, studio))?.version !== review.version) throw new Error(reviewChanged);
+    });
     redirectPath = `/shares/${shareId}/export?success=${mode}&path=${encodeURIComponent(result.folderPath)}&zip=${encodeURIComponent(result.zipPath)}&report=${encodeURIComponent(result.reportPath)}&diff=${encodeURIComponent(result.diffPath)}&cards=${result.cardCount}&images=${result.imageCount}&files=${result.fileCount}&bytes=${result.totalBytes}&warnings=${result.warningCount}&first=${result.diff.isFirstExport ? "1" : "0"}&added=${result.diff.added}&removed=${result.diff.removed}&changed=${result.diff.changed}`;
   } catch (error) {
     const message = errorMessage(error, "导出失败，请稍后重试。");

@@ -14,12 +14,15 @@ import { singleCardStudioEdit, studioReferenceImages } from "./studio-card-edit"
 import { editStudioImage, studioVisionSettings, StudioModerationError, StudioServiceError } from "./studio-provider";
 import { lockStudioFile } from "./studio-file-lock";
 import { studioQueueFile, fileForCard, studioInventory, singleStudioStatus, readStudioPreview, removeStudioFile, StudioConflictError } from "./studio-images";
-import { activeJob, reservedJob, addJobs, changeJobs, drainJobs, newJob, readJobs, selectedPendingIds, type StudioJob } from "./studio-jobs";
+import { activeJob, reservedJob, addJobs, changeJobs, drainJobs, newJob, readJobs, selectedPendingIds, pendingRevision, type StudioJob } from "./studio-jobs";
 
-type JobOptions={style?:StudioEntry["style"];photo?:{id:string;version?:string};frame?:StudioFrame};
+type JobOptions={revision?:string;style?:StudioEntry["style"];photo?:{id:string;version?:string};frame?:StudioFrame};
 
 export async function enqueueStudioImage(id:string, expectedVersion?:string, redo=false, automatic=false, options:JobOptions={}) {
   const settings=studioSettingsForStyle(options.style);
+  if (options.revision !== undefined && options.revision !== pendingRevision([], settings)) {
+    throw new StudioConflictError("生图设置已更改，请重新核对样式与服务商。");
+  }
   if (automatic && (!settings.automatic || !studioConfigured(settings))) return false;
   if (!studioConfigured(settings)) throw new Error("请先在设置中保存读图和生图所需的密钥。");
   const file=await fileForCard(id);

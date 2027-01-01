@@ -1,8 +1,9 @@
 import { parseStudioEntry } from "./studio-framing";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { assertDraftVersion, draftVersion } from "./card-write-guards";
 import {
   cardEntryDraftSchemaVersion,
+  draftPageSize,
   cardEntryDraftTitle,
   normalizeCardEntryId,
   normalizeCardFormValues,
@@ -13,7 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { parseEntryFinance } from "@/lib/card-entry-finance";
 import { readDraftImages, type DraftImage } from "./card-entry-draft-images.js";
 import { saveCardUploads, removeCardImageIfExists } from "./card-media-service";
-import { cardImageSelectionError } from "./card-image-limits.js";
+import { cardImageSelectionError, maxImagesPerCard } from "./card-image-limits.js";
 import { normalizeCardImageRotation, parseCardImageRotations } from "./card-image-rotation";
 
 export type CardEntryDraftSummary = {
@@ -23,7 +24,9 @@ export type CardEntryDraftSummary = {
   updatedAt: string;
 };
 
-function draftSummary(draft: { id: string; valuesJson: string; updatedAt: Date }): CardEntryDraftSummary {
+type DraftRow = { id: string; valuesJson: string; updatedAt: Date };
+
+function draftSummary(draft: DraftRow): CardEntryDraftSummary {
   return { id: draft.id, version: draftVersion(draft.valuesJson), title: cardEntryDraftTitle(parseCardEntryDraftValues(draft.valuesJson)), updatedAt: draft.updatedAt.toISOString() };
 }
 
@@ -42,7 +45,7 @@ export async function draftImageContext(client: Pick<Prisma.TransactionClient, "
 }
 
 export async function saveCardEntryDraft(input: {
-  id?: string;
+  id?: unknown;
   expectedVersion?: unknown;
   queueItemId?: unknown;
   queuedImageRotations?: unknown;
@@ -52,8 +55,8 @@ export async function saveCardEntryDraft(input: {
   frontChoice?: unknown;
   studioEntry?: unknown;
 }) {
-  const id = input.id ? normalizeCardEntryId(input.id) : undefined;
-  if (input.id && !id) throw new Error("草稿编号无效。");
+  const id = normalizeCardEntryId(input.id);
+  if (input.id !== undefined && !id) throw new Error("草稿编号无效。");
   const requestedQueue = normalizeCardEntryId(input.queueItemId);
   if (input.queueItemId != null && !requestedQueue) throw new Error("队列编号无效。");
   const values = normalizeCardFormValues(input.values);
@@ -80,6 +83,11 @@ export async function saveCardEntryDraft(input: {
       const context = current ? await draftImageContext(tx, current.valuesJson) : undefined;
       if (context?.missingQueue || (requestedQueue && context?.queueItemId && requestedQueue !== context.queueItemId)) throw new Error("草稿关联的队列项目已变化，请重新打开草稿。");
       const queueItemId = context?.queueItemId ?? requestedQueue;
+      if (queueItemId) {
+        const queue = await tx.cardEntryQueueItem.findFirst({ where: { id: queueItemId, status: "ready" }, select: { _count: { select: { images: true } } } });
+        if (!queue?._count.images) throw new Error("队列项目不存在、尚未准备完成或已经被处理。");
+        if (queue._count.images + images.length > maxImagesPerCard) throw new Error("单张卡最多上传 5 张图片。");
+      }
       const queuedImageRotations = queueItemId ? parseCardImageRotations(input.queuedImageRotations ?? context?.queuedImageRotations ?? {}) : undefined;
       const frontChoice = typeof input.frontChoice === "string" ? input.frontChoice.slice(0, 140) : context?.frontChoice;
       const studioEntry=input.studioEntry==null ? (uploaded ? undefined : context?.studioEntry) : parseStudioEntry(input.studioEntry);
@@ -119,13 +127,24 @@ export async function getQueueDraft(queueItemId: string) {
   return latest ? getCardEntryDraft(latest.id) : null;
 }
 
-export async function listRecentCardEntryDrafts(limit = 8): Promise<CardEntryDraftSummary[]> {
-  const drafts = await prisma.cardEntryDraft.findMany({
-    where: { status: "draft", schemaVersion: cardEntryDraftSchemaVersion },
-    orderBy: { updatedAt: "desc" },
-    take: Math.max(1, Math.min(limit, 20))
-  });
-  return drafts.map(draftSummary);
+export type DraftPage = { items: CardEntryDraftSummary[]; total: number };
+
+export async function listCardEntryDrafts(page = 1, search = ""): Promise<DraftPage> {
+  // Match only identifying fields, never notes or serialized financial entries.
+  // instr keeps % and _ literal. A malformed legacy row cannot hide other drafts.
+  const match = search ? Prisma.sql`AND CASE WHEN json_valid(valuesJson) THEN
+    instr(lower(coalesce(json_extract(valuesJson,'$.playerName'),'') || ' ' ||
+      coalesce(json_extract(valuesJson,'$.cardTitle'),'') || ' ' ||
+      coalesce(json_extract(valuesJson,'$.year'),'') || ' ' ||
+      coalesce(json_extract(valuesJson,'$.productLine'),'')), lower(${search})) > 0 END` : Prisma.empty;
+  const filter = Prisma.sql`WHERE status='draft' AND schemaVersion=${cardEntryDraftSchemaVersion} ${match}`;
+  const [rows, [count]] = await prisma.$transaction([
+    prisma.$queryRaw<DraftRow[]>`
+      SELECT id, valuesJson, updatedAt FROM CardEntryDraft ${filter}
+      ORDER BY updatedAt DESC, id DESC LIMIT ${draftPageSize} OFFSET ${(page - 1) * draftPageSize}`,
+    prisma.$queryRaw<{ total: bigint }[]>`SELECT count(*) AS total FROM CardEntryDraft ${filter}`
+  ]);
+  return { items: rows.map(draftSummary), total: Number(count.total) };
 }
 
 export async function deleteCardEntryDraft(id: string, expectedVersion: string | null) {

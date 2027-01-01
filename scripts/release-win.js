@@ -87,7 +87,7 @@ function verifyPackagedFiles() {
 
 function smokeTestPackagedRuntime(executablePath) {
   const packagedAppRoot = path.join(unpackedDir, "resources", "app");
-  for (const scriptName of ["test-card-flow.js", "test-share-flow.js", "test-management-flow.js", "test-scout-flow.js", "test-streaming-export-flow.js"]) {
+  for (const scriptName of ["test-card-flow.js", "test-share-flow.js", "test-management-flow.js", "test-protections-flow.js", "test-scout-flow.js", "test-streaming-export-flow.js"]) {
     run(executablePath, [path.join(rootDir, "scripts", scriptName)], {
       timeout: 120000,
       env: { ELECTRON_RUN_AS_NODE: "1", CARD_VAULT_TEST_APP_ROOT: packagedAppRoot }
@@ -121,6 +121,13 @@ function createPortableZip() {
 }
 
 
+function cleanCommit(options) {
+  if (execFileSync("git", ["status", "--porcelain"], options).trim()) {
+    throw new Error("正式打包需要干净的工作区，以确保产物对应已检查的提交。");
+  }
+  return execFileSync("git", ["rev-parse", "HEAD"], options).trim();
+}
+
 async function main() {
   const plan = releasePlan(process.argv.slice(2));
   if (process.argv.includes("--plan")) { process.stdout.write(JSON.stringify(plan, null, 2) + "\n"); return; }
@@ -132,21 +139,29 @@ async function main() {
   process.stdout.write(`Windows signing mode: ${signing.description}\n`);
 
   const options = { cwd: rootDir, encoding: "utf8", windowsHide: true };
-  const commit = execFileSync("git", ["rev-parse", "HEAD"], options).trim();
-  if (execFileSync("git", ["status", "--porcelain"], options).trim()) {
-    throw new Error("正式打包需要干净的工作区，以确保产物对应已检查的提交。");
-  }
-  const checks = JSON.parse(execFileSync("gh", ["run", "list", "--workflow", "quality.yml", "--event", "push",
-    "--branch", "master", "--commit", commit, "--limit", "1", "--json", "headSha,status,conclusion,url"], options));
-  const githubQuality = verifiedQualityRun(commit, checks[0]);
+  const commit = cleanCommit(options);
+  const [latest] = JSON.parse(execFileSync("gh", ["run", "list", "--workflow", "quality.yml", "--event", "push",
+    "--branch", "master", "--commit", commit, "--limit", "1", "--json", "databaseId"], options));
+  const qualityRun = latest && JSON.parse(execFileSync("gh", ["run", "view", String(latest.databaseId),
+    "--json", "headSha,status,conclusion,url,jobs"], options));
+  const githubQuality = verifiedQualityRun(commit, qualityRun);
+  // The rest of the build needs no GitHub credentials and never publishes.
+  delete process.env.GH_TOKEN;
+  delete process.env.GITHUB_TOKEN;
   process.stdout.write(`GitHub Quality passed for ${commit} · ${githubQuality.url}\n`);
   const versions = verifyInstalledDependencies(rootDir);
-  if (plan.checks !== "required") run("npm.cmd", ["run", "audit:all"]);
-  if (plan.checks === "required") run("npm.cmd", ["run", "check:release"], { env: { CARD_VAULT_UI_SCREENSHOT_MODE: "compare" } });
-  else {
-    process.stdout.write("Package-only mode: source quality checks and packaged runtime suites are explicitly skipped.\n");
+  if (plan.checks === "required") {
+    run("npm.cmd", ["run", "check:release"], { env: { CARD_VAULT_UI_SCREENSHOT_MODE: "compare" } });
+  } else {
+    process.stdout.write(plan.checks === "github"
+      ? "Reusing the successful release-check for this exact commit. Packaged runtime tests are required.\n"
+      : "Package-only mode: source quality checks and packaged runtime suites are explicitly skipped.\n");
+    run("npm.cmd", ["run", "audit:all"]);
     run("node", ["node_modules/prisma/build/index.js", "generate"]);
     run("node", ["node_modules/next/dist/bin/next", "build", "--webpack"]);
+  }
+  if (cleanCommit(options) !== commit) {
+    throw new Error("源码在检查或构建期间发生变化，请重新核对发布提交。");
   }
   cleanDistDirectory();
   const removedPrismaTemps = prunePrismaTempEngines(path.join(rootDir, "node_modules", ".prisma", "client"));

@@ -82,7 +82,8 @@ if (!process.versions.electron) {
         return { provider: env.CARD_VAULT_AI_PROVIDER, fields: recognition.suggestion, confidence: recognition.confidence };
       });
       if (!visionOnly) await operation("portfolio-analysis", async () => {
-        const value = await call("/api/ai/portfolio-analysis", { query: {} });
+        const destination = await call("/api/ai/portfolio-analysis", { mode: "destination" });
+        const value = await call("/api/ai/portfolio-analysis", { query: {}, mode: "remote", destination: destination.version });
         assert.equal(value.fallback, false, "External analysis fell back to local statistics.");
         assert.equal(value.analysis.analysisVersion, 2);
         assert.equal(Object.keys(value.analysis.scorecard).length, 5);

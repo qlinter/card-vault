@@ -39,6 +39,12 @@ test("money validation rejects negative, imprecise, and invalid currency values"
   assert.throws(() => assertExpenseKind("purchase"), /费用类型/);
   assert.equal(assertValuationSource("eBay"), "eBay");
   assert.equal(assertValuationSource("卡淘"), "卡淘");
+  assert.equal(assertValuationSource("个人估值"), "个人估计");
+  assert.equal(assertValuationSource("卡淘成交"), "卡淘");
+  assert.equal(assertValuationSource("eBay成交"), "eBay");
+  assert.throws(() => parseMoneyToMinor("￥1,234.50", "USD"), /符号与币种/);
+  assert.throws(() => parseMoneyToMinor("$0.12", "CNY"), /符号与币种/);
+  assert.equal(parseMoneyToMinor("$0.12", "USD"), 12n);
   assert.equal(assertValuationSource("Others"), "Others");
   assert.throws(() => assertValuationSource("近期成交"), /估值来源必须选择/);
   assert.throws(() => assertValuationSource("平台报价"), /估值来源必须选择/);

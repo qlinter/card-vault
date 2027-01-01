@@ -112,6 +112,7 @@ test("midnight keeps editing, finance, charts and share designs readable and ind
   await page.route("**/api/ai/portfolio-analysis", route => route.fulfill({ status: 503, json: { error: "Theme preview: offline" } }));
   await page.goto("/portfolio", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "组合分析", exact: true }).click();
+  await page.getByRole("button", { name: /^(发送汇总并分析|Send summary to AI)$/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("dialog")).toHaveCSS("background-image", /rgb\(29, 48, 66\)/);
   await expect(page.getByRole("dialog").getByText("Theme preview: offline")).toBeVisible();

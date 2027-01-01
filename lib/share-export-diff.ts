@@ -18,8 +18,9 @@ function comparableCard(card: ExportCard) {
   return {
     ...card,
     href: undefined,
-    images: card.images.map(({ src, width, height, sourceRotation }) => ({
-      sourceName: path.basename(src).replace(/^\d+-\d+-/, "").replace(/-thumb(?=\.[^.]+$)/, ""),
+    images: card.images.map(({ src, width, height, sourceRotation, album, contentHash }) => ({
+      album: Boolean(album), contentHash,
+      sourceName: contentHash ? undefined : path.basename(src).replace(/^\d+-\d+-/, "").replace(/-thumb(?=\.[^.]+$)/, ""),
       width,
       height,
       sourceRotation: sourceRotation ?? 0
@@ -57,6 +58,8 @@ export function compareShareExportData(current: ExportData, previous: ExportData
     .filter((card) => previousCards.has(card.id) && !equal(comparableCard(card), comparableCard(previousCards.get(card.id)!)))
     .map((card) => card.id);
 
+  const sections = (data: ExportData) => data.sections.map(({ title, description, layout, cardIds }) =>
+    ({ title, description, layout, cardIds }));
   return {
     isFirstExport: false,
     previousGeneratedAt: previous.generatedAt,
@@ -68,10 +71,7 @@ export function compareShareExportData(current: ExportData, previous: ExportData
       [previous.title, previous.subtitle, previous.description, previous.themeNarrative, previous.themeHighlights, previous.groupNotes]
     ),
     presentationChanged: !equal([current.theme, current.presentation], [previous.theme, previous.presentation]),
-    sectionsChanged: !equal(
-      current.sections.map((section) => ({ ...section, href: undefined })),
-      previous.sections.map((section) => ({ ...section, href: undefined }))
-    ),
+    sectionsChanged: !equal(sections(current), sections(previous)),
     cardLabels
   };
 }
@@ -87,17 +87,24 @@ export async function findPreviousShareExportData(
     return null;
   }
   const prefix = `${options.slug}-${options.mode}-`;
-  const candidates = entries.filter((entry) => entry.isDirectory()).sort((left, right) => right.name.localeCompare(left.name));
-  for (const entry of candidates) {
+  const candidates: { name: string; time: number }[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
     try {
       const manifest = JSON.parse(await readFile(path.join(exportRoot, entry.name, "publish-manifest.json"), "utf8")) as Record<string, unknown>;
-      const completedReport = await readFile(path.join(exportRoot, entry.name, "CHECK-REPORT.md"), "utf8");
-      if (!completedReport.includes("- 结果：通过")) continue;
       const sameCollection = manifest.collectionKey
         ? manifest.collectionKey === options.collectionKey
         : entry.name.startsWith(prefix) && manifest.slug === options.slug;
       if (!sameCollection || manifest.mode !== options.mode) continue;
-      return JSON.parse(await readFile(path.join(exportRoot, entry.name, "assets", "data.json"), "utf8")) as ExportData;
+      candidates.push({ name: entry.name, time: Date.parse(String(manifest.generatedAt)) || 0 });
+    } catch { /* A partial manifest is not a baseline. */ }
+  }
+  for (const { name } of candidates.sort((a, b) => b.time - a.time || b.name.localeCompare(a.name))) {
+    try {
+      const folder = path.join(exportRoot, name);
+      if (!(await readFile(path.join(folder, "CHECK-REPORT.md"), "utf8")).includes("- 结果：通过")) continue;
+      const data = JSON.parse(await readFile(path.join(folder, "assets", "data.json"), "utf8")) as ExportData;
+      if (Array.isArray(data.cards) && Array.isArray(data.sections)) return data;
     } catch {
       // Ignore incomplete or legacy export folders and continue to the next candidate.
     }

@@ -3,7 +3,7 @@ import { PrismaClient, type Prisma, type Card } from "@prisma/client";
 import path from "node:path";
 import { importFields } from "./data-center-fields";
 import { buildCardFilters } from "./card-helpers";
-import { encodeCsv } from "./tabular-data.js";
+import { encodeCsv, encodeCsvRow } from "./tabular-data.js";
 import { formatMinorMoney } from "./financial-history";
 import { bufferedFile, writeStreamingXlsx } from "./streaming-xlsx.js";
 import { cardBatches, cardPages, cardPageSize as pageSize } from "./card-batches";
@@ -100,7 +100,7 @@ export async function exportCards(query: Parameters<typeof buildCardFilters>[0],
         const file = await bufferedFile(output, signal);
         try {
           await file.append(encodeCsv([fields]));
-          for await (const row of cardRows(client, scope, fields, signal)) await file.append("\r\n" + encodeCsv([row]).slice(1));
+          for await (const row of cardRows(client, scope, fields, signal)) await file.append("\r\n" + encodeCsvRow(row));
           await file.close();
         } catch (error) { await file.abort().catch(() => {}); throw error; }
       } else {

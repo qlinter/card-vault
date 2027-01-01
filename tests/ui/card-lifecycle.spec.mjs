@@ -101,7 +101,7 @@ test("desktop overview panels share a height and give extra space to the main ph
     const info = await right.boundingBox(), lastField = await visibility.boundingBox();
     expect(info.y + info.height - lastField.y - lastField.height).toBeGreaterThan(30);
 
-    await expect(right.getByRole("link",{name:"待生成"})).toHaveAttribute("href",/edit#studio-image$/);
+    await expect(right.getByRole("link",{name:"上传或生成"})).toHaveAttribute("href",/edit#studio-image$/);
     removeStudioPhoto = await installStudioPhoto(id, await readFile("public/studio-style/portrait.png"));
     withUiDatabase(db => db.prepare(`UPDATE Card SET visibility='public', team='Inter', year='2017', brand='Panini', productLine='Immaculate',
       subsetName='Historical Significance', cardNumber='HSDMI', gradingCompany='PSA', grade='9', certNumber='98648938',
@@ -111,7 +111,7 @@ test("desktop overview panels share a height and give extra space to the main ph
     expect((await main.boundingBox()).height).toBeGreaterThan(initial.height + 10);
     await expect(visibility).toHaveText("公开");
     await expect(visibility).toBeVisible();
-    await expect(right.locator(".archive-facts dd").getByRole("link",{name:"已生成"})).toHaveAttribute("href",/edit#studio-image$/);
+    await expect(right.locator(".archive-facts dd").getByRole("link",{name:"已就绪"})).toHaveAttribute("href",/edit#studio-image$/);
     await main.locator("img").evaluate(img => img.decode());
     await overview.screenshot({path:"logs/equal-panels-desktop.png"});
     await page.setViewportSize({width:1440,height:900});

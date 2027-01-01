@@ -1,9 +1,10 @@
 import { parseSharePresentation } from "./share-presentation";
 import { albumSources, renderAlbum } from "./studio-album-service";
 import fs from "fs";
-import { existingStudioFile } from "./studio-images";
-import { createHash } from "crypto";
-import { mkdir, writeFile } from "fs/promises";
+import type { ShareExportReview } from "./share-export-review";
+import { sharePackageFiles } from "./share-package-files";
+import { createHash, randomUUID } from "crypto";
+import { mkdir, mkdtemp, rename, rm, writeFile } from "fs/promises";
 import path from "path";
 import packageJson from "@/package.json";
 import { publicationContent, toPublicExportCard } from "@/lib/share-export-data";
@@ -23,7 +24,6 @@ import {
 import {
   ExportCard,
   ExportData,
-  ShareCollectionWithItems,
   ShareExportMode,
   ShareExportResult
 } from "@/lib/share-export-types";
@@ -52,13 +52,6 @@ import {
 
 export type { ShareExportMode } from "@/lib/share-export-types";
 
-function safeFileName(value: string): string {
-  const parsed = path.parse(value);
-  const name = slugify(parsed.name);
-  const extension = parsed.ext.toLowerCase() || ".jpg";
-  return `${name}${extension}`;
-}
-
 function uniquePageHref(directory: string, value: string, index: number, used: Set<string>): string {
   const base = slugify(value, directory === "cards" ? "share" : `page-${index + 1}`);
   let slug = base;
@@ -84,14 +77,41 @@ function backgroundSourcePath(imagePath: string): string {
 }
 
 export async function exportShareCollection(
-  collection: ShareCollectionWithItems,
-  mode: ShareExportMode,
-  preferStudio = true
+  review: ShareExportReview, mode: ShareExportMode, verifyReview: () => Promise<void>
 ): Promise<ShareExportResult> {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const exportRoot = path.join(resolveDataDir(), "exports");
-  const folderName = `${collection.slug}-${mode}-${timestamp}`;
+  const localRoot = path.join(resolveDataDir(), "export-reports");
+  const folderName = `${slugify(review.collection.slug).slice(0, 70)}-${mode}-${timestamp}-${randomUUID().slice(0, 8)}`;
   const folderPath = path.join(exportRoot, folderName);
+  const zipPath = folderPath + ".zip";
+  const diffPath = path.join(localRoot, folderName + "-EXPORT-DIFF.md");
+  // History and incomplete output never live inside a deployable directory.
+  await mkdir(localRoot, { recursive: true });
+  await mkdir(exportRoot, { recursive: true });
+  const staging = await mkdtemp(path.join(localRoot, ".working-"));
+  let reportWritten = false, zipMoved = false;
+  try {
+    const site = path.join(staging, "site");
+    const { result, report } = await renderPackage(review, mode, exportRoot, site);
+    await verifyReview();
+    await writeFile(diffPath, report, { encoding: "utf8", flag: "wx", mode: 0o600 });
+    reportWritten = true;
+    await rename(site + ".zip", zipPath);
+    zipMoved = true;
+    await rename(site, folderPath);
+    return { ...result, folderPath, zipPath, diffPath, reportPath: path.join(folderPath, "CHECK-REPORT.md") };
+  } catch (error) {
+    if (zipMoved) await rm(zipPath, { force: true }).catch(() => {});
+    if (reportWritten) await rm(diffPath, { force: true }).catch(() => {});
+    throw error;
+  } finally {
+    await rm(staging, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+async function renderPackage(review: ShareExportReview, mode: ShareExportMode, exportRoot: string, folderPath: string) {
+  const { collection } = review;
   const assetsDir = path.join(folderPath, "assets");
   const imageDir = path.join(assetsDir, "images");
   const cardsDir = path.join(folderPath, "cards");
@@ -135,11 +155,11 @@ export async function exportShareCollection(
       cards.push(toPublicExportCard({item,href,images:[{...optimized.image,album:true}]}));
       continue;
     }
-    const studio = preferStudio ? await existingStudioFile(card) : null;
+    const { studioPath: studio, photos } = review.sources[cardIndex];
     const sources = studio ? [{ path: path.basename(studio), rotation: 0 }] : card.images;
     for (const [imageIndex, image] of sources.entries()) {
       const source = studio ?? imageSourcePath(image.path);
-      if (!fs.existsSync(source)) {
+      if (!studio && !photos[imageIndex]) {
         issues.push({
           level: "warning",
           code: "missing-card-image",
@@ -148,36 +168,16 @@ export async function exportShareCollection(
         continue;
       }
 
-      const sourceStem = slugify(path.parse(path.basename(image.path)).name) || "card-image";
-      const baseName = `${cardIndex + 1}-${imageIndex + 1}-${sourceStem}`;
-      try {
-        const optimized = await createShareExportImageVariants({
-          sourcePath: source,
-          targetDirectory: imageDir,
-          baseName,
-          rotation: image.rotation
-        });
-        images.push(optimized.image);
-        imageCount += optimized.fileCount;
-      } catch {
-        const fileName = `${baseName}-${safeFileName(path.basename(image.path))}`;
-        const relativePath = `assets/images/${fileName}`;
-        await fs.promises.copyFile(source, path.join(imageDir, fileName));
-        images.push({
-          src: relativePath,
-          thumbnailSrc: relativePath,
-          width: 0,
-          height: 0,
-          rotation: image.rotation,
-          sourceRotation: image.rotation
-        });
-        imageCount += 1;
-        issues.push({
-          level: "warning",
-          code: "image-optimization-fallback",
-          message: `${card.playerName} / ${card.cardTitle} 的图片无法优化，已保留原文件。`
-        });
-      }
+      // Strip local file names and embedded metadata. Do not copy originals if
+      // conversion fails, even when a thumbnail was already written.
+      const optimized = await createShareExportImageVariants({
+        sourcePath: source,
+        targetDirectory: imageDir,
+        baseName: `${cardIndex + 1}-${imageIndex + 1}-photo`,
+        rotation: image.rotation
+      }).catch(() => { throw new Error("分享图片处理失败，请检查图片后重新导出。"); });
+      images.push(optimized.image);
+      imageCount += optimized.fileCount;
     }
 
     cards.push(toPublicExportCard({ item, href, images }));
@@ -296,8 +296,7 @@ export async function exportShareCollection(
   await writeFile(path.join(folderPath, "index.html"), renderIndex(data), "utf8");
   await writeFile(path.join(folderPath, "404.html"), renderNotFound(data), "utf8");
   await writeFile(path.join(folderPath, "publish-manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
-  const diffPath = path.join(folderPath, "EXPORT-DIFF.md");
-  await writeFile(diffPath, renderShareExportDiffReport(diff, data), "utf8");
+
 
   if (mode === "drop") {
     await writeFile(path.join(folderPath, "README-Cloudflare-Drop.md"), dropReadme(data), "utf8");
@@ -339,14 +338,9 @@ export async function exportShareCollection(
     throw new Error(`分享包发布前检查未通过：${errorSummary}`);
   }
 
-  const zipPath = `${folderPath}.zip`;
-  await createZipArchive(folderPath, zipPath);
+  await createZipArchive(folderPath, folderPath + ".zip", sharePackageFiles(data));
 
-  return {
-    folderPath,
-    zipPath,
-    reportPath,
-    diffPath,
+  const result = {
     cardCount: cards.length,
     imageCount,
     fileCount: validation.fileCount,
@@ -359,4 +353,5 @@ export async function exportShareCollection(
       changed: diff.changedCardIds.length
     }
   };
+  return { result, report: renderShareExportDiffReport(diff, data) };
 }

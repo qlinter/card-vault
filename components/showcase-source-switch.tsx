@@ -15,7 +15,7 @@ export function ShowcaseSourceSwitch({ studio, guest }: { studio: boolean; guest
     startTransition(() => router.refresh());
   }
   return <div className="showcase-source-switch" role="group" aria-label={t("图片来源")} aria-busy={pending}>
-    <button type="button" aria-pressed={studio} onClick={() => choose(true)}>{t("AI 展馆图")}</button>
+    <button type="button" aria-pressed={studio} onClick={() => choose(true)}>{t("展馆图")}</button>
     <button type="button" aria-pressed={!studio} onClick={() => choose(false)}>{t("录入原图")}</button>
   </div>;
 }

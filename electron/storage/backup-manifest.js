@@ -18,7 +18,7 @@ function databaseCounts(root) {
   finally { db.close(); }
 }
 function writeBackupManifest(root, metadata = {}) {
-  const manifest = { ...metadata, version: 1, appVersion: require("../../package.json").version, createdAt: new Date().toISOString(), counts: databaseCounts(root), files: backupFiles(root).map(name => ({ name, bytes: fs.statSync(path.join(root, name)).size, sha256: sha256File(path.join(root, name)) })) };
+  const manifest = { purpose: "backup", ...metadata, version: 1, appVersion: require("../../package.json").version, createdAt: new Date().toISOString(), counts: databaseCounts(root), files: backupFiles(root).map(name => ({ name, bytes: fs.statSync(path.join(root, name)).size, sha256: sha256File(path.join(root, name)) })) };
   fs.writeFileSync(path.join(root, manifestName), JSON.stringify(manifest, null, 2));
   return manifest;
 }

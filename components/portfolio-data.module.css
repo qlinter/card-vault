@@ -2,15 +2,15 @@
 .bar { height:3px; margin-top:.4rem; background:var(--theme-soft,#f1f3f5); border-radius:2px; max-width:22rem; }
 .bar i { display:block; height:100%; background:var(--teal); border-radius:2px; }
 .panel { padding: var(--panel-space,1rem); border:1px solid var(--line); border-radius:var(--panel-radius); background:var(--theme-surface,#fff); }
-.toolbar { display:flex; min-width:0; flex-wrap:wrap; align-items:center; gap:.4rem 1rem; }
+.toolbar { margin-bottom: 0; display:flex; min-width:0; flex-wrap:wrap; align-items:center; gap:.4rem 1rem; }
 .heading h2 { margin:0; font-size:var(--text-md); }
 .scopeStatus { flex:1; margin:0; color:var(--muted-ink); font-size:var(--text-sm); font-weight:var(--weight-regular); }
-.pageActions { display:flex; align-items:center; gap:4px; margin-left:auto; }
+.pageActions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin-left:auto; }
 .navigation { display:flex; align-items:center; border-bottom:1px solid var(--line-strong); }
 .navigation .tabs { flex:1; min-width:0; border-bottom:0; }
 .overviewHeading { display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; padding-top:.35rem; }
-.pageActions > .pageAction, .overviewHeading > :global(.btn) { min-height:var(--control-height-compact); padding:.35rem .65rem; font-size:var(--text-sm); line-height:1.4; justify-content:center; margin:0; background:transparent; border-color:transparent; box-shadow:none; }
-.pageActions > .pageAction:hover, .overviewHeading > :global(.btn):hover { background:var(--surface-soft); border-color:transparent; }
+.overviewHeading > :global(.btn) { min-height:var(--control-height-compact); padding:.35rem .65rem; font-size:var(--text-sm); line-height:1.4; border-color:transparent; background:var(--selection); color:var(--teal); }
+.overviewHeading > :global(.btn):hover { background:var(--row-hover); }
 .overviewHeading h2 { margin:0; font-size:var(--text-lg); font-weight:var(--weight-semibold); }
 .scope { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; width:100%; font-size:var(--text-xs); }
 .scope a { padding:.2rem .4rem; border-radius:4px; background:var(--theme-soft,#f1f3f5); color:var(--ink); text-decoration:none; }

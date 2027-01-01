@@ -1,6 +1,7 @@
 "use client";
 
 import { UiElement, UiText } from "@/components/ui-text";
+import { batchImageSelectionError } from "@/lib/card-image-limits.js";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ReactNode } from "react";
 import { useLanguage } from "./language-provider";
@@ -36,7 +37,7 @@ export function CardEntryQueuePanel({
   activeItemId
 }: CardEntryQueuePanelProps) {
   const router = useRouter();
-  const { t } = useLanguage();
+  const { t, locale } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isRecognizingBatch, setIsRecognizingBatch] = useState(false);
@@ -50,12 +51,14 @@ export function CardEntryQueuePanel({
     event.preventDefault();
     const form = event.currentTarget;
     const formData = new FormData(form);
-    const files = formData.getAll("images").filter((value) => value instanceof File && value.size > 0);
+    const files = formData.getAll("images").filter((value): value is File => value instanceof File && value.size > 0);
     if (files.length < 1) {
       setMessage("请先选择图片。");
       return;
     }
 
+    const problem = batchImageSelectionError(files);
+    if (problem) { setMessage(problem); return; }
     setIsUploading(true);
     setMessage("正在校验、自动旋转并压缩图片...");
     try {
@@ -80,9 +83,6 @@ export function CardEntryQueuePanel({
     id: string,
     operation: "retry" | "swap" | "delete"
   ) {
-    if (operation === "delete" && !window.confirm(t("确定移除这个待处理项目及其队列图片吗？"))) {
-      return;
-    }
     setPendingItemId(id);
     setMessage(
       operation === "retry"
@@ -93,9 +93,21 @@ export function CardEntryQueuePanel({
     );
     try {
       const suffix = operation === "delete" ? "" : `/${operation}`;
+      const headers = new Headers();
+      if (operation === "delete") {
+        const check = await fetch(`/api/card-entry/queue/${encodeURIComponent(id)}`);
+        const review = await check.json() as { count: number; version: string; error?: string };
+        if (!check.ok) throw new Error(review.error || "读取关联草稿失败。");
+        const prompt = review.count ? locale === "en" ?
+          `Remove this item? Its photos will be copied into ${review.count} linked drafts so you can continue editing.` :
+          `移除这个项目？照片会另存到关联的 ${review.count} 份草稿，之后可从草稿继续录入。` :
+          t("确定移除这个待处理项目及其队列图片吗？");
+        if (!window.confirm(prompt)) { setMessage(""); return; }
+        headers.set("x-drafts-version", review.version);
+      }
       const response = await fetch(
         `/api/card-entry/queue/${encodeURIComponent(id)}${suffix}`,
-        { method: operation === "delete" ? "DELETE" : "POST" }
+        { method: operation === "delete" ? "DELETE" : "POST", headers }
       );
       const result = (await response.json()) as QueueMutationResponse;
       if (!response.ok) throw new Error(result.error || "队列操作失败。");
@@ -114,23 +126,24 @@ export function CardEntryQueuePanel({
     }
   }
 
-  async function recognizeItem(id: string, refresh = true): Promise<boolean> {
+  async function recognizeItem(item: CardEntryQueueItemSummary, refresh = true): Promise<boolean> {
+    const id = item.id;
     setPendingItemId(id);
     setMessage("正在识别当前项目...");
     try {
       const response = await fetch(
         `/api/card-entry/queue/${encodeURIComponent(id)}/recognize`,
-        { method: "POST" }
+        { method: "POST", headers: { "x-recognition-attempt": String(item.recognition?.attemptCount ?? 0) } }
       );
       const result = await response.json() as QueueMutationResponse;
       if (!response.ok) throw new Error(result.error || "AI 识别失败。");
       setMessage("识别候选已保存，请进入录入逐项确认。");
-      if (refresh) router.refresh();
       return true;
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "AI 识别失败。");
       return false;
     } finally {
+      if (refresh) router.refresh();
       setPendingItemId(undefined);
     }
   }
@@ -149,7 +162,7 @@ export function CardEntryQueuePanel({
     let succeeded = 0;
     for (const [index, item] of pending.entries()) {
       setMessage({ text: "正在识别 {0}/{1}：{2}", values: [index + 1, pending.length, item.batchLabel || <UiText text="未命名批次" />] });
-      if (await recognizeItem(item.id, false)) succeeded += 1;
+      if (await recognizeItem(item, false)) succeeded += 1;
     }
     setMessage({ text: "批量识别完成：{0} 个成功，{1} 个失败。所有结果仍需逐项确认。", values: [succeeded, pending.length - succeeded] });
     setIsRecognizingBatch(false);
@@ -178,7 +191,7 @@ export function CardEntryQueuePanel({
           </select>
         </label>
         <label className="field entry-queue-file-field">
-          <span><UiText text={"选择图片（最多 20 张，总计 100MB）"} /></span>
+          <span><UiText text={"选择图片（最多 20 张，单张 15 MB，总计 100 MB）"} /></span>
           <input
             ref={fileInputRef}
             name="images"
@@ -197,7 +210,7 @@ export function CardEntryQueuePanel({
           <button
             type="button"
             className="btn btn-secondary"
-            disabled={isRecognizingBatch || isUploading}
+            disabled={isRecognizingBatch || isUploading || Boolean(pendingItemId)}
             onClick={recognizePendingItems}
           >
             {isRecognizingBatch ? <UiText text={"批量识别中..."} /> : <UiText text={"识别未完成项目"} />}
@@ -267,7 +280,7 @@ export function CardEntryQueuePanel({
                     <button
                       className="btn btn-secondary"
                       type="button"
-                      disabled={pendingItemId === item.id}
+                      disabled={Boolean(pendingItemId) || isRecognizingBatch || item.recognition?.status === "recognizing"}
                       onClick={() => mutateItem(item.id, "swap")}
                     ><UiText text={"交换正反面"} /></button>
                   ) : null}
@@ -275,8 +288,8 @@ export function CardEntryQueuePanel({
                     <button
                       className="btn btn-secondary"
                       type="button"
-                      disabled={pendingItemId === item.id || isRecognizingBatch}
-                      onClick={() => recognizeItem(item.id)}
+                      disabled={Boolean(pendingItemId) || isRecognizingBatch}
+                      onClick={() => recognizeItem(item)}
                     >
                       {item.recognition?.status === "review" ? <UiText text={"重新识别"} /> : <UiText text={"AI 识别"} />}
                     </button>
@@ -285,14 +298,15 @@ export function CardEntryQueuePanel({
                     <button
                       className="btn btn-secondary"
                       type="button"
-                      disabled={pendingItemId === item.id}
+                      disabled={Boolean(pendingItemId) || isRecognizingBatch || item.recognition?.status === "recognizing"}
                       onClick={() => mutateItem(item.id, "retry")}
                     ><UiText text={"重试"} /></button>
                   ) : null}
                   <button
                     className="btn btn-danger"
                     type="button"
-                    disabled={pendingItemId === item.id}
+                    disabled={Boolean(pendingItemId) || isRecognizingBatch || item.status === "processing" || item.recognition?.status === "recognizing" || activeItemId === item.id}
+                    title={activeItemId === item.id ? t("请先退出当前录入，再移除队列项目。") : undefined}
                     onClick={() => mutateItem(item.id, "delete")}
                   ><UiText text={"移除"} /></button>
                 </div>

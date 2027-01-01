@@ -59,7 +59,7 @@ export function useStudioPolling<T>(
 
 export const fetchInventory = (signal: AbortSignal) => read<Inventory>("", signal);
 
-export type StudioOptions={frame?:StudioFrame;style?:StudioEntry["style"];photo?:{id:string;version:string}};
+export type StudioOptions={revision?:string;frame?:StudioFrame;style?:StudioEntry["style"];photo?:{id:string;version:string}};
 type StudioCommand =
   | ({id:string;action:"confirm"|"second-look"|"recheck";version:string;token:string;inputToken?:string;candidate?:string|null;acceptCost?:boolean} & StudioOptions)
   | { action: "selected"; revision: string; ids: string[]; limit?: number; requireConfidentFront?: boolean }

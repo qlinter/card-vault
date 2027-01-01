@@ -86,13 +86,13 @@ async function run(locale) {
     });
     await studioPanel.getByRole("button",{name:l("测试连接","Test Connection"),exact:true}).click();
     await expect(studioPanel.getByRole("status")).toHaveText(l("连接测试通过。","Connection successful."));
+    const advanced = studioPanel.locator(".cv-routes");
+    await advanced.locator(".cv-advanced-toggle").click();
     await studioPanel.getByRole("button",{name:l("读取模型","Load Models"),exact:true}).click();
     await expect(studioPanel.getByRole("status")).toHaveText(l("已读取 1 个读图模型、2 个生图模型。","Reading models: 1 · Image models: 2"));
     await studioPanel.getByRole("combobox",{name:l("选择图片模型","Select image model"),exact:true}).selectOption("fixture-image");
     await expect(studioPanel.getByLabel(l("图片模型","Image model"),{exact:true})).toHaveValue("fixture-image");
     await studioPanel.getByLabel(l("密钥来源", "Key source")).selectOption("independent");
-    const advanced = studioPanel.locator(".cv-routes");
-    await advanced.locator(".cv-advanced-toggle").click();
     await advanced.getByLabel(l("判卡与核对","Reading & verification")).selectOption("minimax");
     await studioPanel.getByRole("button",{name:l("读取模型","Load Models"),exact:true}).click();
     await advanced.getByLabel(l("读图模型","Reading model")).selectOption("fixture-reader");
@@ -126,9 +126,9 @@ async function run(locale) {
     await expect(reopened.getByRole("combobox", { name: l("当前服务", "Current Service"), exact: true })).toHaveValue("deepseek");
     await expect(reopened.locator('.ai-provider-picker option[value^="custom:"]')).toHaveCount(0);
     await expect(reopened.getByLabel("Model", { exact: true })).toHaveValue("fixture-deepseek");
-    await expect(reopened.getByLabel(l("图片模型", "Image model"), { exact: true })).toHaveValue("fixture-image");
     const restored=reopened.locator(".cv-routes");
     await restored.locator(".cv-advanced-toggle").click();
+    await expect(reopened.getByLabel(l("图片模型", "Image model"), { exact: true })).toHaveValue("fixture-image");
     await expect(restored.getByLabel(l("判卡与核对","Reading & verification"))).toHaveValue("minimax");
     await expect(restored.getByLabel(l("读图模型","Reading model"))).toHaveValue("fixture-reader");
     await expect(restored.getByLabel(l("生图模型","Generation model"))).toHaveValue("fixture-style-image");

@@ -48,6 +48,11 @@ function installFixture(root) {
       return Response.json({choices:[{message:{content:JSON.stringify(result)}}]});
     }
     assert.equal(target.pathname, "/v1/images/edits");
+    if (mode==="group-photo") {
+      const form=init.body;
+      assert.deepEqual(form.getAll("image[]").map(file=>file.name),["accepted-single-card-studio.png","placement-diagram.png"]);
+      assert.doesNotMatch(form.get("prompt"),/Private archive identity|Non-public title|EXAMPLE-|PSA/);
+    }
     if (mode==="auto") {
       const form=init.body;
       assert.equal(form.getAll("image[]").length,3);
@@ -554,7 +559,68 @@ async function main() {
     const expired=await (await trialPost(quoteBody)).json();
     fs.writeFileSync(config,JSON.stringify({studio:{model:"other-image"}}));
     assert.equal((await trialPost({...start,ticket:expired.ticket})).status,409);
-    console.log("Studio passed: per-entry and batch selection, locked angle, evidence, legacy queue, review-only recovery, retry safety, quote limits, shared and independent readers, and protected accepted images.");
+    // An older edit screen must never authorize a different image provider or recipe.
+    {
+      scenario("auto");
+      const id=await enterCard(true,{mode:"skip"});
+      const initial=await get(id);
+      const staleRevision=initial.defaults.revisions.classic;
+      const lightingRevision=async()=>{
+        const html=await (await fetch(base+"/showcase/group-photo")).text();
+        const revision=html.replaceAll(String.fromCharCode(92), "").match(/"service":\{"label":"OpenAI","revision":"([a-f0-9]{64})"/);
+        assert.ok(revision,"Expected the displayed service and its revision");
+        return revision[1];
+      };
+      const beforeLighting=await lightingRevision();
+      assert.ok(staleRevision);
+      const readsBefore=reads().length, editsBefore=edits().length;
+      async function editCover(turn,entry,revision) {
+        const form=new FormData(), url=base+"/cards/"+id+"/edit";
+        appendServerActionFields(form,await (await fetch(url)).text());
+        appendCardFields(form,{playerName:"Private archive identity",cardTitle:"Non-public title "+entryNumber,grade:"9",description:"private"});
+        form.set("certNumber","EXAMPLE-"+entryNumber);
+        form.set("isJerseyMatch","on");
+        form.set("existingImageRotations",JSON.stringify({[initial.frontId]:turn}));
+        form.set("frontChoice","existing:"+initial.frontId);
+        if (entry) form.set("studioEntry",JSON.stringify(entry));
+        if (revision) form.set("studioRevision",revision);
+        const saved=await fetch(url,{method:"POST",body:form,redirect:"manual"});
+        assert.equal(saved.status,303);
+        return saved.headers.get("location");
+      }
+      const saved="/cards/"+id+"?success=updated";
+      assert.equal(await editCover(0),saved);
+      assert.equal(db.prepare("SELECT isJerseyMatch FROM Card WHERE id=?").get(id).isJerseyMatch,1);
+      assert.equal(await editCover(90,{mode:"skip"}),saved);
+      fs.writeFileSync(config,JSON.stringify({studio:{style:"classic",automatic:true,model:"other-image"}}));
+      assert.equal(await editCover(180,{mode:"generate"},staleRevision),saved+"&studioSkipped=1");
+      const current=await get(id);
+      assert.equal(current.rotation,180);
+      assert.notEqual(current.defaults.revisions.classic,staleRevision);
+      assert.equal((await send({id,version:current.version,revision:staleRevision})).status,409);
+      assert.ok(!(await get()).jobs.some(job=>job.id===id));
+      const group=new FormData();
+      group.set("action","stage");
+      group.set("layout",JSON.stringify({aspect:1.5,back:0.4,front:0.9,steps:[]}));
+      group.set("revision",beforeLighting);
+      const jpeg=await sharp(path.join(root,"uploads","card.png")).jpeg().toBuffer();
+      group.set("image",new Blob([jpeg],{type:"image/jpeg"}),"studio-reference.jpg");
+      assert.equal((await fetch(api+"/group-photo",{method:"POST",body:group})).status,409);
+      assert.equal(reads().length,readsBefore);
+      assert.equal(edits().length,editsBefore);
+      assert.equal(await editCover(270,{mode:"generate"},current.defaults.revisions.classic),saved);
+      await wait(state=>idle(state) && state.jobs.some(job=>job.id===id));
+      assert.equal(edits().length,editsBefore+1);
+      const currentLighting=await lightingRevision();
+      assert.notEqual(currentLighting,beforeLighting);
+      group.set("revision",currentLighting);
+      scenario("group-photo");
+      const plate=await fetch(api+"/group-photo",{method:"POST",body:group});
+      assert.equal(plate.status,200);
+      assert.equal(plate.headers.get("content-type"),"image/png");
+      assert.equal(edits().length,editsBefore+2);
+    }
+    console.log("Studio passed: edit opt-out, stale provider checks, manual jersey match, per-entry and batch selection, locked angle, evidence, legacy queue, review-only recovery, retry safety, quote limits, shared and independent readers, and protected accepted images.");
   } catch(error) {
     console.error(output.join("").slice(-1200));
     throw error;

@@ -1,4 +1,5 @@
-.scout-page { display: grid; gap: var(--section-gap); }
+.scout-page { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--section-gap); }
+.scout-page > .page-heading { margin-bottom: 0; }
 .scout-page .panel { min-width: 0; margin: 0; }
 .scout-page h2 { margin: 0 0 .8rem; font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .scout-page h3 { margin: 0; font-size: var(--text-md); font-weight: var(--weight-semibold); line-height: 1.5; overflow-wrap: anywhere; }

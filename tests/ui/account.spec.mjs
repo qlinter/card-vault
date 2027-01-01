@@ -297,7 +297,15 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
         expect(brand.height).toBeLessThanOrEqual(language.height);
         expect(exit.height).toBeLessThanOrEqual(language.height);
       }
-      expect(browse.x).toBeCloseTo(heading.x, 0);
+      const title = await view.locator('.showcase-heading h1').boundingBox();
+      expect(title.x).toBeCloseTo(heading.x, 0);
+      if (width <= 790) {
+        expect(browse.x).toBeCloseTo(heading.x, 0);
+        expect(browse.y).toBeGreaterThanOrEqual(title.y + title.height);
+      } else {
+        expect(browse.x).toBeGreaterThanOrEqual(title.x + title.width + 8);
+        expect(browse.y + browse.height / 2).toBeCloseTo(title.y + title.height / 2, 0);
+      }
       // Measure the visible labels. Matching button and heading boxes can hide different text insets.
       const textLeft = element => {
         const text = [...element.childNodes].find(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
@@ -311,8 +319,8 @@ test('guest mode shows public exhibits and blocks owner pages, data, and media',
         const style = getComputedStyle(element);
         return element.getBoundingClientRect().left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft);
       }) : await view.locator('.showcase-chip').first().evaluate(textLeft);
-      expect(browseLabel).toBeCloseTo(groupLabel, 0);
-      expect(browseLabel).toBeCloseTo(await view.locator('.showcase-current-group').evaluate(textLeft), 0);
+      expect(browseLabel - browse.x).toBeCloseTo(groupLabel - heading.x, 0);
+      expect(groupLabel).toBeCloseTo(await view.locator('.showcase-current-group').evaluate(textLeft), 0);
       expect(language.x + language.width).toBeCloseTo(header.x + header.width, 0);
       expect(await view.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     }

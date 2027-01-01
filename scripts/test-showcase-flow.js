@@ -233,6 +233,8 @@ async function main() {
     db.exec("DELETE FROM Card WHERE id IN ('han-zhang', 'han-li')");
     await page.setViewportSize({ width: 320, height: 900 });
     const insertOrderedCard = db.prepare("INSERT INTO Card(id,playerName,cardTitle,sport,createdAt) VALUES(?, 'Jordan Lee', ?, 'Basketball', ?)");
+    // Anchor all three dates so this check is independent of the current year.
+    db.exec("UPDATE Card SET createdAt='2026-01-01 00:00:00' WHERE id='slab'");
     insertOrderedCard.run("slab-newer", "Later release", "2027-01-01 00:00:00");
     insertOrderedCard.run("slab-older", "Earlier release", "2025-01-01 00:00:00");
     await page.goto(`${base}/showcase/cards/slab?group=Jordan+Lee`, { waitUntil: "networkidle" });

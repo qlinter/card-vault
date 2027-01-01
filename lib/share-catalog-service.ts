@@ -106,7 +106,13 @@ export async function readShareBatch(expected: string, input: string | string[])
 }
 
 // The nested card → images query otherwise binds every selected ID at once.
-export function loadSharePublication(id: string): Promise<ShareCollectionWithItems | null> {
+export async function loadSharePublication(id: string): Promise<ShareCollectionWithItems | null> {
+  return (await readPublication(id, false))?.collection ?? null;
+}
+
+// Keep the private selection in the same snapshot as the public fields. Never
+// join visibility into a card passed to a public renderer.
+export function readPublication(id: string, review: boolean) {
   return prisma.$transaction(async tx => {
     const { sections, items: { orderBy, include } } = sharePublicationInclude;
     const share = await tx.shareCollection.findUnique({ where: { id }, include: { sections, items: { orderBy } } });
@@ -114,6 +120,10 @@ export function loadSharePublication(id: string): Promise<ShareCollectionWithIte
     const cards = await orderedCards(share.items.map(item => item.cardId), batch =>
       tx.card.findMany({ select: include.card.select, where: { id: { in: batch } } })
     );
-    return { ...share, items: share.items.map((item, index) => ({ ...item, card: cards[index] })) };
+    const privateIds = new Set(review ? (await tx.shareCollectionItem.findMany({
+      where: { shareCollectionId: id, card: { visibility: "private" } }, select: { cardId: true }
+    })).map(item => item.cardId) : []);
+    const collection = { ...share, items: share.items.map((item, index) => ({ ...item, card: cards[index] })) };
+    return { collection, privateIds };
   }, { timeout: 30_000 });
 }

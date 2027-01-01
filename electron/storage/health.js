@@ -41,6 +41,7 @@ function inspectDataFolder(dataDir, onProgress, media, inProgress = false) {
   const dbPath = path.join(resolvedDataDir, "dev.db");
   const issues = [];
   const missingFiles = [];
+  const repairableDraftIds = [];
   const damagedFiles = [];
   const invalidFiles = [];
   const orphanFiles = [];
@@ -119,8 +120,21 @@ function inspectDataFolder(dataDir, onProgress, media, inProgress = false) {
         }
       }
       if (tableExists(db, "CardEntryDraft")) {
-        for (const draft of db.prepare("SELECT valuesJson FROM CardEntryDraft WHERE status='draft'").all()) {
-          for (const image of readDraftImages(draft.valuesJson)) {
+        // Orphaned queue links can be repaired without blocking backup of
+        // the remaining text. Missing physical media still fails validation.
+        const queuePhotos = db.prepare("SELECT processedPath FROM CardEntryQueueImage JOIN CardEntryQueueItem ON CardEntryQueueItem.id=itemId WHERE itemId=? AND status='ready'");
+        const getItem = db.prepare("SELECT itemId FROM CardEntryQueueImage WHERE id=?");
+        for (const draft of db.prepare("SELECT id,valuesJson FROM CardEntryDraft WHERE status='draft'").all()) {
+          let data;
+          try { data = JSON.parse(draft.valuesJson); } catch { data = null; }
+          const front = typeof data?.frontChoice === "string" && data.frontChoice.startsWith("queued:") ? data.frontChoice.slice(7) : null;
+          const queueId = typeof data?.queueItemId === "string" ? data.queueItemId : front ? getItem.get(front)?.itemId : null;
+          const queued = queueId ? queuePhotos.all(queueId) : [];
+          const missing = value => !value || !fs.existsSync(path.join(resolvedDataDir, mediaDirectories.cardImage, path.basename(value)));
+          const images = readDraftImages(draft.valuesJson);
+          if (((front || queueId) && (!queued.length || queued.some(photo => missing(photo.processedPath)))) ||
+              images.some(image => missing(image.path))) repairableDraftIds.push(draft.id);
+          for (const image of images) {
             track("draftImage", image.path, "草稿图片");
           }
         }
@@ -139,7 +153,7 @@ function inspectDataFolder(dataDir, onProgress, media, inProgress = false) {
   counts.shareBackgrounds = referenced[mediaDirectories.shareBackground].size;
   if (missingFiles.length > 0) issues.push(`发现 ${missingFiles.length} 个数据库引用的文件缺失。`);
   if (damagedFiles.length) issues.push(`发现 ${damagedFiles.length} 个损坏或不可读的图片引用。`);
-  const result = { ok: integrity === "ok" && issues.length === 0, checkedAt: new Date().toISOString(), dataPath: resolvedDataDir, databasePath: dbPath, integrity, counts, missingFiles, damagedFiles, invalidFiles, orphanFiles, issues };
+  const result = { repairableDraftIds, ok: integrity === "ok" && issues.length === 0, checkedAt: new Date().toISOString(), dataPath: resolvedDataDir, databasePath: dbPath, integrity, counts, missingFiles, damagedFiles, invalidFiles, orphanFiles, issues };
   if (!inProgress) reportProgress(onProgress, 100, result.ok ? "数据健康检查通过。" : "数据健康检查发现问题。");
   return result;
 }

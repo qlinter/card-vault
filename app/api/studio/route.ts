@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { readBoundedFormData, RequestTooLargeError } from "@/lib/request-body";
 import { after, NextResponse } from "next/server";
 import { maxStoredImageBytes } from "@/lib/card-image-limits.js";
 import { accountStatus } from "@/lib/account-server";
@@ -40,10 +41,14 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   if (!(await accountStatus()).authenticated) return new Response(null, { status: 403 });
   if (request.headers.get("content-type")?.startsWith("multipart/form-data")) {
-    if (Number(request.headers.get("content-length")) > maxStoredImageBytes + 65536)
-      return NextResponse.json({ error: "展馆图不能超过 15MB。" }, { status: 413 });
-    const form = await request.formData().catch(() => null);
-    const id = form?.get("id"), version = form?.get("version"), image = form?.get("image");
+    let form: FormData;
+    try {
+      form = await readBoundedFormData(request, maxStoredImageBytes + 65536, "展馆图不能超过 15MB。");
+    } catch (error) {
+      if (error instanceof RequestTooLargeError) return NextResponse.json({ error: error.message }, { status: 413 });
+      return NextResponse.json({ error: "请选择展馆图片后再试。" }, { status: 400 });
+    }
+    const id = form.get("id"), version = form.get("version"), image = form.get("image");
     if (typeof id !== "string" || !id || id.length > 128 || typeof version !== "string" || !(image instanceof File))
       return NextResponse.json({ error: "请选择展馆图片后再试。" }, { status: 400 });
     try {
@@ -90,7 +95,8 @@ export async function POST(request: Request) {
         break;
       case undefined: case "redo":
         if (typeof body.version !== "string" || !body.version) return new Response(null, {status:400});
-        if (await enqueueStudioImage(id, body.version, body.action==="redo",false,{frame,photo,style:body.style})) after(runStudioQueue);
+        if (body.revision !== undefined && typeof body.revision !== "string") return bad();
+        if (await enqueueStudioImage(id, body.version, body.action==="redo",false,{frame,photo,style:body.style,revision:body.revision})) after(runStudioQueue);
         break;
       case "adopt": case "discard":
         await reviewStudioImage(id, body.version, body.candidate, body.action === "adopt", body.assetVersion); break;

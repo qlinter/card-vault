@@ -48,6 +48,7 @@ test("browsing simplified pages preserves existing archives, relations and datab
   await page.route("**/api/ai/portfolio-analysis", route => route.fulfill({ status: 503, json: { error: "Stage 1: offline analysis check" } }));
   await page.goto("/portfolio", { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "组合分析", exact: true }).click();
+  await page.getByRole("button", { name: /^(发送汇总并分析|Send summary to AI)$/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByRole("dialog")).toContainText("Stage 1: offline analysis check");
   await page.keyboard.press("Escape");
@@ -69,10 +70,11 @@ test("compact collection filters preserve scope and the saved valuation mask", a
   await page.locator('input[name="q"]').fill("Jordan");
   await page.locator('select[name="collectionStatus"]').selectOption("holding");
   await page.locator('select[name="sort"]').selectOption("yearDesc");
-  await page.getByRole("button", { name: "搜索 / 筛选", exact: true }).click();
+  await expect(page).toHaveURL(/q=Jordan&collectionStatus=holding&sort=yearDesc/);
   await expect(page.locator('[data-testid="home-card-grid"] .card-item')).toHaveCount(1);
   const chip = page.locator('.collection-filter-chips a[href*="q=Jordan"]').filter({ hasText: "收藏状态" });
   await chip.click();
+  await expect(page).toHaveURL(/q=Jordan&sort=yearDesc/);
   expect(new URL(page.url()).searchParams.get("q")).toBe("Jordan");
   expect(new URL(page.url()).searchParams.get("sort")).toBe("yearDesc");
   expect(new URL(page.url()).searchParams.has("collectionStatus")).toBe(false);

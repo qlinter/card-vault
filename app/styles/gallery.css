@@ -103,29 +103,6 @@
   line-height: 1.55;
 }
 
-.storage-actions,
-.backup-actions {
-  display: grid;
-  gap: 0.5rem;
-}
-
-.storage-actions {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  flex: 0 0 min(390px, 100%);
-  width: min(390px, 100%);
-}
-
-.backup-actions {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  flex: 0 0 min(520px, 100%);
-  width: min(520px, 100%);
-}
-
-.storage-actions .btn,
-.backup-actions .btn {
-  width: 100%;
-}
-
 .health-result {
   margin-top: 0.75rem;
   margin-bottom: 0;
@@ -251,11 +228,6 @@
     flex-direction: column;
   }
 
-  .storage-actions,
-  .backup-actions {
-    width: 100%;
-  }
-
   .orphan-file-list li {
     grid-template-columns: 80px minmax(0, 1fr);
   }
@@ -320,13 +292,25 @@
   margin: 0;
 }
 
-.share-list-actions .btn {
+.share-list-actions > .btn, .share-list-actions > form > .btn {
   width: 100%;
   min-width: 0;
   padding-inline: 0.75rem;
   white-space: nowrap;
 }
 
+.share-private-review {
+  display: grid; gap: .65rem; padding: 1rem; border-radius: var(--control-radius);
+  color: var(--theme-warning); background: color-mix(in srgb, var(--theme-warning) 7%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--theme-warning) 32%, var(--surface));
+}
+.share-private-review p { font-weight: var(--weight-semibold); margin: 0; }
+.share-private-review ul { margin: 0; padding-inline-start: 1.35rem; max-height: 11rem; overflow-y: auto; color: var(--slate); overflow-wrap: anywhere; }
+.share-private-review label { display: flex; align-items: flex-start; color: var(--ink); gap: .55rem; cursor: pointer; }
+.share-private-review input { margin: .15rem 0 0; flex: none; }
+.draft-recovery { max-width: 46rem; margin-top: var(--section-gap); }
+.draft-recovery .title-actions { margin-top: 1rem; }
+.draft-recovery .btn-danger { margin-inline-start: auto; }
 body:has(.share-unified-preview-page) main.container {
   width: 100%;
   max-width: none;
@@ -345,7 +329,6 @@ body:has(.share-unified-preview-page) main.container {
 :is(.share-unified-preview-page, .shares-page) .h1 { overflow-wrap: anywhere; }
 @media (max-width: 820px) {
   :is(.share-unified-preview-page, .shares-page) > .title-row { flex-direction: column; align-items: stretch; gap: .75rem; }
-  :is(.share-unified-preview-page, .shares-page) .h1 { font-size: var(--text-xl); margin: 0; }
   :is(.share-unified-preview-page, .shares-page) .title-actions { gap: .5rem; }
   :is(.share-unified-preview-page, .shares-page) .title-actions > .btn { flex: 1 0 auto; padding-inline: .5rem; }
 }

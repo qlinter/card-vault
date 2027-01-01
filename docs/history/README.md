@@ -10,6 +10,7 @@
 
 | 版本 | 中文摘要 | English summary | 记录 |
 | --- | --- | --- | --- |
+| `1.8.2` | 逐卡取景、模型对比、双面画册、展墙搜索及分享选卡改进。 | Per-card framing, model comparison, double-sided albums and improved search and share selection. | [发布说明](./releases.md#release-v1-8-2) |
 | `1.8.1` | 修复批量导出、查重和金额解析，新增备份复检，改进大库制图和图标。 | Large exports, duplicate checks, price parsing, backup verification, studio selection and branding. | [发布说明](./releases.md#release-v1-8-1) |
 | `1.8.0` | 四款展馆摄影样式、生成任务与图片核对，更新导航和数据管理。 | Four studio styles, generation queue, image review and refreshed navigation and data management. | [发布说明](./releases.md#release-v1-8-0) |
 | `1.7.3` | 历史展馆图直达预览、合影较准与分享流程优化。 | Historical image previews, group photo calibration and share workflow improvements. | [发布说明](./releases.md#release-v1-7-3) |

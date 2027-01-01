@@ -2,7 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { initializeDatabase, validateDatabase } = require("../../scripts/database-schema");
 const { dateFolderName, uniqueBackupTarget } = require("./backup");
-const { isSubPath, pathsEqual } = require("./file-utils");
+const { overlaps } = require("./directory-guards");
+const { pathsEqual } = require("./file-utils");
 const { inspectDataFolder } = require("./health");
 const { mapProgress, reportProgress } = require("./progress");
 const { readBackupManifest, verifyBackupManifest, writeBackupManifest, databaseCounts } = require("./backup-manifest");
@@ -42,13 +43,15 @@ function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
     if (!sourceDataDir) throw new Error("所选文件夹中未找到可恢复的 dev.db。请选择一键备份生成的日期文件夹或其中的 data 文件夹。");
     const targetDataDir = path.resolve(config.getDataDir());
     recoverInterruptedRestore(targetDataDir);
-    if (pathsEqual(sourceDataDir, targetDataDir) || isSubPath(targetDataDir, sourceDataDir) || isSubPath(sourceDataDir, targetDataDir)) throw new Error("恢复来源和当前数据目录不能互相包含。");
+    if (overlaps(sourceDataDir, targetDataDir)) throw new Error("恢复来源和当前数据目录不能互相包含。");
     const verification = verifyBackupManifest(sourceDataDir);
     validateDatabase(path.join(sourceDataDir, "dev.db"));
     const sourceHealth = inspectDataFolder(sourceDataDir, mapProgress(onProgress, 4, 18));
     if (!sourceHealth.ok) throw new Error("所选备份未通过健康检查，已取消恢复。" + sourceHealth.issues.join(" "));
     let safetyBackupPath = null;
     if (fs.existsSync(config.getDbPath())) {
+      // Do this before either safety-copy path, including raw fallback.
+      if (config.validateBackupDir) config.validateBackupDir(config.getBackupDir());
       try { safetyBackupPath = backupDataFolder(mapProgress(onProgress, 20, 48)).backupPath; }
       catch { ensureFreeSpace(config.getBackupDir(), directoryBytes(targetDataDir)); const dateDir = path.join(config.getBackupDir(), dateFolderName()); fs.mkdirSync(dateDir, { recursive: true }); safetyBackupPath = uniqueBackupTarget(dateDir); fs.cpSync(targetDataDir, safetyBackupPath, { recursive: true }); reportProgress(onProgress, 48, "当前数据原始副本已保留。"); }
     }
@@ -83,7 +86,7 @@ function createRestoreService({ config, backupDataFolder, ensureDataLayout }) {
       }
       const report = { version: 1, restoredAt: new Date().toISOString(), verification, afterCounts: databaseCounts(stagingDir), schemaVersion: schema.schemaVersion, safetyBackupPath };
       fs.writeFileSync(path.join(stagingDir, "restore-report.json"), JSON.stringify(report, null, 2));
-      writeBackupManifest(stagingDir);
+      writeBackupManifest(stagingDir, { purpose: "restored-library" });
       journal = saveRestoreJournal(targetDataDir, journal, "prepared");
       if (fs.existsSync(targetDataDir)) {
         reportProgress(onProgress, 84, "正在保留当前数据以便回滚...");

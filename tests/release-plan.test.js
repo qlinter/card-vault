@@ -3,13 +3,22 @@ const { releasePlan, windowsReleasePaths, describeArtifacts, formatChecksums, ve
 test("release defaults to all checks; package-only always keeps build and artifact verification", () => {
   assert.equal(releasePlan([]).checks, "required");
   assert.deepEqual(releasePlan(["--package-only", "--plan"]), { mode: "package-only", checks: "skipped", build: "required", runtimeTests: "skipped", artifactVerification: "required" });
+  assert.deepEqual(releasePlan(["--from-quality"]), {
+    mode: "from-quality", checks: "github", build: "required", runtimeTests: "required", artifactVerification: "required"
+  });
+  assert.throws(() => releasePlan(["--from-quality", "--package-only"]), /one Windows release mode/);
   assert.throws(() => releasePlan(["--skip-everything"]), /Unknown release option/);
 });
 test("only completed, successful Quality runs for the exact commit qualify for packaging", () => {
-  const run = { headSha: "current", url: "https://example.invalid/run", status: "completed", conclusion: "success" };
+  const job = { name: "release-check", status: "completed", conclusion: "success" };
+  const run = { jobs: [job], headSha: "current", url: "https://example.invalid/run", status: "completed", conclusion: "success" };
   for (const other of [undefined, { ...run, headSha: "previous" }, { ...run, status: "in_progress" },
     { ...run, conclusion: "failure" }, { ...run, conclusion: "cancelled" }]) {
     assert.throws(() => verifiedQualityRun("current", other), /GitHub Quality/);
+  }
+  for (const jobs of [undefined, [], [{ ...job, name: "unrelated" }], [{ ...job, conclusion: "skipped" }],
+    [{ ...job, status: "in_progress" }], [{ ...job, conclusion: "failure" }]]) {
+    assert.throws(() => verifiedQualityRun("current", { ...run, jobs }), /release-check/);
   }
   assert.deepEqual(verifiedQualityRun("current", run), {
     headSha: "current", url: run.url, conclusion: "success"

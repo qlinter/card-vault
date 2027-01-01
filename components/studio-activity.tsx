@@ -16,10 +16,10 @@ export function StudioActivity({id,href,initial,previous}:Props) {
   useStudioPolling(read,setCurrent,running ? 3200 : 0);
   const labels=en ? {
     waiting:"Queued",running:"Processing",reading:"Reading photo",generating:"Generating",checking:"Verifying",
-    input:"Check source photo",review:"Review result",failed:"Check job",done:"Ready",paused:"Paused",missing:"Pending"
+    input:"Check source photo",review:"Review result",failed:"Check job",done:"Ready",paused:"Paused",missing:"Upload or generate"
   } : {
     waiting:"排队中",running:"处理中",reading:"判卡中",generating:"生图中",checking:"核对中",
-    input:"待确认原照",review:"待核对成图",failed:"查看失败原因",done:"已生成",paused:"已暂停",missing:"待生成"
+    input:"待确认原照",review:"待核对成图",failed:"查看失败原因",done:"已就绪",paused:"已暂停",missing:"上传或生成"
   };
   const phase=current ? current.paused ? "paused" : current.generating ? current.progress?.stage ?? current.state ?? "running"
     : current.input ? "input" : current.candidate ? "review" : current.failure ? "failed" : current.ready ? "done" : "missing" : initial;

@@ -1,11 +1,11 @@
 "use client";
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { useLanguage } from "./language-provider";
 export type ViewMode = "grid" | "list" | "table";
 function useViewMode(scope: string, initial: ViewMode): [ViewMode, (mode: ViewMode) => void] {
   const [mode, setMode] = useState(initial);
   const key = "card-vault:view:" + scope;
-  useEffect(() => { try { const saved = window.localStorage.getItem(key); if (saved === "list" || saved === initial || (scope === "data" && saved === "table")) setMode(saved); } catch { /* View switching also works without browser storage. */ } }, [key, scope, initial]);
+  useLayoutEffect(() => { try { const saved = window.localStorage.getItem(key); if (saved === "list" || saved === initial || (scope === "data" && saved === "table")) setMode(saved); } catch { /* View switching also works without browser storage. */ } }, [key, scope, initial]);
   const change = useCallback((next: ViewMode) => { setMode(next); try { window.localStorage.setItem(key, next); } catch { /* Retain the choice for this page session. */ } }, [key]);
   return [mode, change];
 }

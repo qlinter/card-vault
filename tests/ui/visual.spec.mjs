@@ -63,7 +63,10 @@ async function prepareTarget(page, target) {
     await page.locator(".card-optional-fields").filter({ has: page.locator('[name="tags"]') }).locator("summary").click();
     await page.evaluate(() => window.scrollTo(0, 0));
   }
-  if (target.name === "home-export") await expect(page.locator(".collection-export button[name='format']").first()).toBeEnabled();
+  if (target.name === "home-export") {
+    await expect(page.locator(".collection-export select[name=format]")).toHaveValue("xlsx");
+    await expect(page.locator(".collection-export button[type=submit]")).toBeEnabled();
+  }
   if (target.name === "review") await expect(page.locator(".collection-follow-up-toggle small")).toHaveText(/^\d+$/);
 }
 
@@ -76,6 +79,7 @@ for (const target of pages) {
     await page.goto(target.path, { waitUntil: "networkidle" });
     await prepareTarget(page, target);
     await expect(page.locator(".site-bg")).toHaveCSS("background-image", /\/home-bg\.webp/);
+    await expect(page.locator(".site-bg")).toHaveCSS("opacity", "0.045");
     if (target.view === "list") await page.getByRole("button", { name: /^(列表视图|List view)$/ }).click();
     if (target.name === "share-editor") {
       await page.getByRole("button", { name: /预览并保存/ }).click();
@@ -300,9 +304,13 @@ test("Clear Filters follows pending and applied inputs and keeps export mode", a
   await form.locator("summary").click();
   await form.locator('[name="isGraded"]').selectOption("false");
   await expect(clear).toBeEnabled();
-  await form.getByRole("button", { name: "搜索 / 筛选" }).click();
+  await expect(form.getByRole("button", { name: "搜索 / 筛选" })).toHaveCount(0);
+  await expect(page).toHaveURL(/isGraded=false/);
+  await expect(page).toHaveURL(/export=1/);
   await form.locator('[name="isGraded"]').selectOption("");
-  await expect(clear).toBeEnabled();
+  await expect(clear).toBeDisabled();
+  await expect(page).toHaveURL(/\/\?export=1$/);
+  await search.fill("Jordan");
   await clear.click();
   await expect(page).toHaveURL(/\/\?export=1$/);
   await expect(clear).toBeDisabled();

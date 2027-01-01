@@ -1,6 +1,7 @@
-import { studioEntryDefaults } from "@/lib/ai-settings";
-import Link from "next/link";
-import { UiText } from "@/components/ui-text";
+import { PageHeading, PageBack } from "@/components/page-heading";
+import { studioEntryDefaults } from "@/lib/studio-images";
+import { DraftRecovery } from "@/components/draft-recovery";
+import { photoAvailable } from "@/lib/card-entry-draft-recovery";
 import { CreateCardForm } from "@/components/create-card-form";
 import { CardEntryQueuePanel } from "@/components/card-entry-queue-panel";
 import {
@@ -15,7 +16,7 @@ import {
 import {
   getCardEntryDraft,
   getQueueDraft,
-  listRecentCardEntryDrafts
+  listCardEntryDrafts
 } from "@/lib/card-entry-drafts";
 import { emptyCardFormValues } from "@/lib/card-form-values";
 import { toScalar } from "@/lib/query-params";
@@ -34,7 +35,7 @@ export default async function NewCardPage({ searchParams }: NewCardPageProps) {
   const success = toScalar(query.success);
 
   const [recentDrafts, draft, queueItems] = await Promise.all([
-    listRecentCardEntryDrafts(),
+    listCardEntryDrafts(),
     draftId ? getCardEntryDraft(draftId) : requestedQueue ? getQueueDraft(requestedQueue) : null,
     listCardEntryQueueItems()
   ]);
@@ -47,18 +48,24 @@ export default async function NewCardPage({ searchParams }: NewCardPageProps) {
     ? requestedQueueItem
     : undefined;
 
-  if (draft?.missingQueue || (draft && queueId && (!queueItem || !queueItem.images.length || queueItem.images.some(image => !image.url)))) {
-    return <div className="page entry-page"><p className="note-error" role="alert"><UiText text="草稿关联的队列图片不可用，草稿已保留。" /></p>
-      <Link href="/cards/new" className="btn btn-secondary"><UiText text="返回录入页" /></Link></div>;
+  if (draft) {
+    const urls = [...draft.images.map(image => image.path), ...(draft.queueItemId && queueItem ? queueItem.images.map(image => image.url) : [])];
+    const missing = (await Promise.all(urls.map(photoAvailable))).some(available => !available);
+    if (draft.missingQueue || (draft.queueItemId && !queueItem?.images.length) || missing) {
+      const options = queueItems.filter(item => item.status === "ready" && item.id !== queueId)
+        .map(item => ({ id: item.id, name: item.images.map(image => image.originalName).join(" · ") }));
+      return <DraftRecovery id={draft.id} version={draft.version} title={draft.values.cardTitle || draft.values.playerName}
+        queued={draft.missingQueue || Boolean(draft.queueItemId)} options={options} />;
+    }
   }
 
   const initialValues = draft
     ? draft.values
     : queueItem?.recognition?.status === "review"
-      ? normalizeCardFormValues(queueItem.recognition.suggestion)
+      ? normalizeCardFormValues({ ...queueItem.recognition.suggestion, isJerseyMatch: false })
       : normalizeCardFormValues(emptyCardFormValues);
   const initialMessage = success === "created"
-    ? "上一张卡牌已保存，可以继续录入。"
+    ? toScalar(query.studioSkipped) === "1" ? "上一张卡牌已保存，展馆图未排队。请在编辑页核对生图设置。" : "上一张卡牌已保存，可以继续录入。"
     : requestedDraftId && !draft
       ? "该草稿不存在或已经完成，已打开空白录入页。"
       : requestedQueueId && !queueItem
@@ -67,7 +74,7 @@ export default async function NewCardPage({ searchParams }: NewCardPageProps) {
 
   return (
     <div className="page entry-page">
-      <h1 className="h1 sr-only"><UiText text="新增卡牌" /></h1>
+      <PageHeading title="新增卡牌" actions={<PageBack href="/" label="返回收藏" />} />
       <CreateCardForm
         submissionId={randomUUID()}
         queuePanel={<CardEntryQueuePanel items={queueItems} activeItemId={queueItem?.id} />}

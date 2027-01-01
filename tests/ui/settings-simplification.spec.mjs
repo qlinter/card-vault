@@ -53,7 +53,8 @@ test('legacy settings links open the correct tools and help remains reachable', 
   await page.getByLabel('仅导出公开档案').check();
   await expect(page.locator('#data-maintenance')).toBeVisible();
   await page.evaluate(() => { location.hash = 'data-maintenance'; });
-  await expect(page.getByRole('heading', { name: '维护', exact: true })).toBeVisible();
+  await expect(page.locator('#data-maintenance')).toHaveAttribute('open', '');
+  await expect(page.getByRole('heading', { name: '收藏库', exact: true })).toBeVisible();
   await page.evaluate(() => { location.hash = 'data-export'; });
   await expect(page.getByLabel('仅导出公开档案')).toBeChecked();
   await page.evaluate(() => { location.hash = 'about-card-vault-content'; });

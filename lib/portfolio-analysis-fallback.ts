@@ -23,7 +23,7 @@ function sufficiency(coverage: number): PortfolioDataSufficiency {
   return coverage >= 75 ? "sufficient" : coverage >= 25 ? "partial" : "insufficient";
 }
 
-const attentionText = {
+const zhAttention = {
   missing_valuation: ["补充缺失估值", "缺少估值会削弱组合价值结构与流动性判断。"],
   stale_valuation: ["更新过期估值", "较早的估值可能不能反映当前记录状态。"],
   missing_transaction: ["补充交易记录", "缺少买入等交易信息会降低财务效率判断的可靠性。"],
@@ -31,9 +31,18 @@ const attentionText = {
   incomplete_data: ["完善卡牌资料", "核心字段不完整会降低分类和结构分析质量。"],
 } as const;
 
+const enAttention = {
+  missing_valuation: ["Add missing valuations", "Missing estimates leave gaps in the collection value."],
+  stale_valuation: ["Review older valuations", "Older estimates may no longer reflect current values."],
+  missing_transaction: ["Add transactions", "Missing purchase information limits the accuracy of financial comparisons."],
+  missing_image: ["Add photos", "Photos make it easier to verify each record."],
+  incomplete_data: ["Complete card details", "Missing fields make cards harder to find and classify."],
+} as const satisfies Record<keyof typeof zhAttention, readonly [string, string]>;
+
 const attentionPriority = { high: 0, medium: 1, low: 2 } as const;
 
-function fallbackActions(snapshot: PortfolioSnapshot): PortfolioAnalysisAction[] {
+function fallbackActions(snapshot: PortfolioSnapshot, en: boolean): PortfolioAnalysisAction[] {
+  const attentionText = en ? enAttention : zhAttention;
   const actions: PortfolioAnalysisAction[] = snapshot.attentionItems
     .slice()
     .sort((a, b) => attentionPriority[a.priority] - attentionPriority[b.priority])
@@ -42,27 +51,27 @@ function fallbackActions(snapshot: PortfolioSnapshot): PortfolioAnalysisAction[]
       priority: 0,
       action: attentionText[item.type][0],
       reason: attentionText[item.type][1],
-      expectedBenefit: "提高后续组合分析的覆盖度与可信度。",
+      expectedBenefit: en ? "Improve coverage and make future reports more reliable." : "提高后续组合分析的覆盖度与可信度。",
       sourcePath: `attentionItems.${item.type}`,
     }));
 
   const defaults: Omit<PortfolioAnalysisAction, "priority">[] = [
     {
-      action: "建立定期估值复核节奏",
-      reason: `当前有 ${snapshot.financials.freshValuationCount}/${snapshot.financials.valuationEligibleCount} 张卡牌具备 90 天内估值。`,
-      expectedBenefit: "保持组合价值概览的时效性，并减少过期估值造成的偏差。",
+      action: en ? "Review valuations regularly" : "建立定期估值复核节奏",
+      reason: en ? `${snapshot.financials.freshValuationCount} of ${snapshot.financials.valuationEligibleCount} eligible cards have valuations from the past 90 days.` : `当前有 ${snapshot.financials.freshValuationCount}/${snapshot.financials.valuationEligibleCount} 张卡牌具备 90 天内估值。`,
+      expectedBenefit: en ? "Keep the collection value current and limit the effect of older estimates." : "保持组合价值概览的时效性，并减少过期估值造成的偏差。",
       sourcePath: "financials.freshValuationCount",
     },
     {
-      action: "定期检查头部集中度",
-      reason: `当前头部卡牌主体数量占比为 ${snapshot.concentration.player.top1CountShare}%，前三为 ${snapshot.concentration.player.top3CountShare}%。`,
-      expectedBenefit: "帮助确认组合结构是否持续符合当前收藏主题。",
+      action: en ? "Review the most frequent subjects" : "定期检查头部集中度",
+      reason: en ? `The most frequent subject represents ${snapshot.concentration.player.top1CountShare}% of cards. The top three represent ${snapshot.concentration.player.top3CountShare}%.` : `当前头部卡牌主体数量占比为 ${snapshot.concentration.player.top1CountShare}%，前三为 ${snapshot.concentration.player.top3CountShare}%。`,
+      expectedBenefit: en ? "Check whether the distribution matches your collecting goals." : "帮助确认组合结构是否持续符合当前收藏主题。",
       sourcePath: "concentration.player",
     },
     {
-      action: "保持新增卡牌档案完整",
-      reason: `当前核心字段平均完整度为 ${snapshot.coverage.coreFieldCompletenessAverage}%，图片覆盖 ${snapshot.coverage.imageCoverageCount}/${snapshot.cardCount}。`,
-      expectedBenefit: "让后续筛选、统计和 AI 分析持续获得稳定的数据基础。",
+      action: en ? "Complete new card records" : "保持新增卡牌档案完整",
+      reason: en ? `Core fields are ${snapshot.coverage.coreFieldCompletenessAverage}% complete. ${snapshot.coverage.imageCoverageCount} of ${snapshot.cardCount} cards have photos.` : `当前核心字段平均完整度为 ${snapshot.coverage.coreFieldCompletenessAverage}%，图片覆盖 ${snapshot.coverage.imageCoverageCount}/${snapshot.cardCount}。`,
+      expectedBenefit: en ? "Make filtering, statistics and analysis more reliable." : "让后续筛选、统计和 AI 分析持续获得稳定的数据基础。",
       sourcePath: "coverage",
     },
   ];
@@ -79,8 +88,9 @@ function fallbackActions(snapshot: PortfolioSnapshot): PortfolioAnalysisAction[]
     .map((item, index) => ({ ...item, priority: index + 1 }));
 }
 
-/** Provides a complete, transparent statistical report when all remote AI attempts fail. */
-export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): PortfolioAnalysis {
+/** Provides a complete, transparent statistical report on request or if the AI service is unavailable. */
+export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot, en = false): PortfolioAnalysis {
+  const attentionText = en ? enAttention : zhAttention;
   const activeCount = Math.max(snapshot.activeCount, 1);
   const valuationCoverage = ratio(snapshot.financials.valuationCoverageCount, snapshot.financials.valuationEligibleCount);
   const transactionCoverage = ratio(Math.min(snapshot.financials.transactionCoverageCount, snapshot.cardCount - (snapshot.accounting?.incompleteCardCount ?? 0)), snapshot.cardCount);
@@ -144,70 +154,70 @@ export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): Por
     analysisVersion: 2,
     executiveSummary: {
       overallScore,
-      positioning: snapshot.scope.isFiltered ? "当前筛选范围的统计概览" : "完整收藏的统计概览",
-      summary: `远程 AI 本次未能稳定返回完整报告，现展示基于本地汇总数据生成的保底分析。组合共 ${snapshot.cardCount} 张，估值覆盖率 ${valuationCoverage}%，交易覆盖率 ${transactionCoverage}%；结论侧重数据整理，不包含外部市场判断。`,
+      positioning: snapshot.scope.isFiltered ? (en ? "Filtered collection overview" : "当前筛选范围的统计概览") : (en ? "Collection overview" : "完整收藏的统计概览"),
+      summary: en ? `This local report covers ${snapshot.cardCount} cards. Valuations cover ${valuationCoverage}% and transaction records cover ${transactionCoverage}%. Use it to review and organize your collection.` : `本地汇总数据共 ${snapshot.cardCount} 张，估值覆盖率 ${valuationCoverage}%，交易覆盖率 ${transactionCoverage}%。本报告仅用于核对与整理收藏。`,
       confidence: "medium",
       dataSufficiency: overallDataSufficiency,
     },
     scorecard: {
       structure: {
         score: structureScore,
-        explanation: `头部卡牌主体数量占比 ${topPlayerShare}%，前三占比 ${topThreePlayerShare}%。`,
+        explanation: en ? `The most frequent subject accounts for ${topPlayerShare}% of cards and the top three account for ${topThreePlayerShare}%.` : `头部卡牌主体数量占比 ${topPlayerShare}%，前三占比 ${topThreePlayerShare}%。`,
         dataSufficiency: structureDataSufficiency,
         evidence: [
-          evidence("concentration.player", "头部卡牌主体数量占比", `${topPlayerShare}%`),
+          evidence("concentration.player", en ? "Largest subject share" : "头部卡牌主体数量占比", `${topPlayerShare}%`),
         ],
       },
       financialEfficiency: {
         score: financialScore,
-        explanation: `交易覆盖率 ${transactionCoverage}%，估值覆盖率 ${valuationCoverage}%；不同币种未合并。`,
+        explanation: en ? `Transactions cover ${transactionCoverage}% and valuations cover ${valuationCoverage}%. Currencies are shown separately.` : `交易覆盖率 ${transactionCoverage}%，估值覆盖率 ${valuationCoverage}%。不同币种分别列示。`,
         dataSufficiency: financialDataSufficiency,
         evidence: [
           evidence(
             "financials.transactionCoverageCount",
-            "有交易记录",
+            en ? "With transactions" : "有交易记录",
             `${snapshot.financials.transactionCoverageCount}/${snapshot.cardCount}`,
           ),
           evidence(
             "financials.valuationCoverageCount",
-            "有估值记录",
+            en ? "With valuations" : "有估值记录",
             `${snapshot.financials.valuationCoverageCount}/${snapshot.financials.valuationEligibleCount}`,
           ),
         ],
       },
       collectibleQuality: {
         score: qualityScore,
-        explanation: `评级卡占 ${gradedShare}%，特殊属性综合覆盖约 ${featureShare}%。该分数只反映已录入属性。`,
+        explanation: en ? `Graded cards make up ${gradedShare}%. The average coverage of special attributes is about ${featureShare}%. Only recorded attributes count.` : `评级卡占 ${gradedShare}%，特殊属性综合覆盖约 ${featureShare}%。该分数只反映已录入属性。`,
         dataSufficiency: collectibleDataSufficiency,
         evidence: [
-          evidence("quality.gradedCount", "评级卡", `${snapshot.quality.gradedCount}/${activeCount}`),
+          evidence("quality.gradedCount", en ? "Graded cards" : "评级卡", `${snapshot.quality.gradedCount}/${snapshot.activeCount}`),
         ],
       },
       liquidity: {
         score: liquidityScore,
-        explanation: `新鲜估值覆盖率 ${freshCoverage}%。缺少外部成交频率数据，流动性仅作保守估计。`,
+        explanation: en ? `Recent valuations cover ${freshCoverage}%. The library has no market turnover data to measure liquidity.` : `新鲜估值覆盖率 ${freshCoverage}%。缺少外部成交频率数据，流动性仅作保守估计。`,
         dataSufficiency: liquidityDataSufficiency,
         evidence: [
           evidence(
             "financials.freshValuationCount",
-            "新鲜估值",
+            en ? "Recent valuations" : "新鲜估值",
             `${snapshot.financials.freshValuationCount}/${snapshot.financials.valuationEligibleCount}`,
           ),
         ],
       },
       dataCompleteness: {
         score: completenessScore,
-        explanation: `核心字段平均完整度 ${snapshot.coverage.coreFieldCompletenessAverage}%，图片覆盖率 ${imageCoverage}%。`,
+        explanation: en ? `Core fields are ${snapshot.coverage.coreFieldCompletenessAverage}% complete and photos cover ${imageCoverage}% of cards.` : `核心字段平均完整度 ${snapshot.coverage.coreFieldCompletenessAverage}%，图片覆盖率 ${imageCoverage}%。`,
         dataSufficiency: collectibleDataSufficiency,
         evidence: [
           evidence(
             "coverage.coreFieldCompletenessAverage",
-            "核心字段完整度",
+            en ? "Core field completeness" : "核心字段完整度",
             `${snapshot.coverage.coreFieldCompletenessAverage}%`,
           ),
           evidence(
             "coverage.imageCoverageCount",
-            "有图片卡牌",
+            en ? "With photos" : "有图片卡牌",
             `${snapshot.coverage.imageCoverageCount}/${snapshot.cardCount}`,
           ),
         ],
@@ -218,14 +228,14 @@ export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): Por
         dataSufficiency: structureDataSufficiency,
         findings: [
           {
-            title: "组合集中度",
-            content: `头部卡牌主体占比 ${topPlayerShare}%，前三个主体合计 ${topThreePlayerShare}%；应结合收藏主题判断集中是否符合预期。`,
+            title: en ? "Subject concentration" : "组合集中度",
+            content: en ? `The most frequent subject represents ${topPlayerShare}% of cards. The top three represent ${topThreePlayerShare}%. Compare this with your collecting goals.` : `头部卡牌主体占比 ${topPlayerShare}%，前三个主体合计 ${topThreePlayerShare}%。可结合收藏主题判断集中度是否符合预期。`,
             confidence: "high",
             dataSufficiency: structureDataSufficiency,
             evidence: [
               evidence(
                 "concentration.player",
-                "头部占比",
+                en ? "Largest and top three" : "头部占比",
                 `${topPlayerShare}% / ${topThreePlayerShare}%`,
               ),
             ],
@@ -236,15 +246,15 @@ export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): Por
         dataSufficiency: financialDataSufficiency,
         findings: [
           {
-            title: "财务数据覆盖",
-            content: `交易覆盖 ${transactionCoverage}%，估值覆盖 ${valuationCoverage}%。只对同币种和可比卡牌记录进行财务判断。`,
+            title: en ? "Financial coverage" : "财务数据覆盖",
+            content: en ? `Transactions cover ${transactionCoverage}% and valuations cover ${valuationCoverage}%. Compare only similar cards in the same currency.` : `交易覆盖 ${transactionCoverage}%，估值覆盖 ${valuationCoverage}%。只对同币种和可比卡牌记录进行财务判断。`,
             confidence: "high",
             dataSufficiency: financialDataSufficiency,
             evidence: [
               evidence(
                 "financials.currencies",
-                "记录币种",
-                snapshot.financials.currencies.map((item) => item.currency).join("、") || "暂无",
+                en ? "Recorded currencies" : "记录币种",
+                snapshot.financials.currencies.map((item) => item.currency).join(en ? ", " : "、") || (en ? "None" : "暂无"),
               ),
             ],
           },
@@ -254,11 +264,11 @@ export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): Por
         dataSufficiency: collectibleDataSufficiency,
         findings: [
           {
-            title: "已录入收藏属性",
-            content: `评级 ${snapshot.quality.gradedCount} 张、新秀 ${snapshot.quality.rookieCount} 张、签名 ${snapshot.quality.autographCount} 张、Patch ${snapshot.quality.patchCount} 张、限量编号 ${snapshot.quality.serialNumberedCount} 张。`,
+            title: en ? "Recorded attributes" : "已录入收藏属性",
+            content: en ? `Graded ${snapshot.quality.gradedCount} · Rookie ${snapshot.quality.rookieCount} · Autograph ${snapshot.quality.autographCount} · Patch ${snapshot.quality.patchCount} · Numbered ${snapshot.quality.serialNumberedCount}` : `评级 ${snapshot.quality.gradedCount} 张、新秀 ${snapshot.quality.rookieCount} 张、签名 ${snapshot.quality.autographCount} 张、Patch ${snapshot.quality.patchCount} 张、限量编号 ${snapshot.quality.serialNumberedCount} 张。`,
             confidence: "high",
             dataSufficiency: collectibleDataSufficiency,
-            evidence: [evidence("quality", "属性统计", `${activeCount} 张持有范围`)],
+            evidence: [evidence("quality", en ? "Attributes" : "属性统计", en ? `${snapshot.activeCount} active records` : `${snapshot.activeCount} 张持有范围`)],
           },
         ],
       },
@@ -266,15 +276,15 @@ export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): Por
         dataSufficiency: liquidityDataSufficiency,
         findings: [
           {
-            title: "流动性证据有限",
-            content: `新鲜估值覆盖 ${freshCoverage}%，过期估值 ${snapshot.financials.staleValuationCount} 张；没有外部成交频率，不能判断真实变现速度。`,
+            title: en ? "Limited liquidity evidence" : "流动性证据有限",
+            content: en ? `${freshCoverage}% have recent valuations. ${snapshot.financials.staleValuationCount} have stale valuations. Sales frequency is unknown.` : `新鲜估值覆盖 ${freshCoverage}%，过期估值 ${snapshot.financials.staleValuationCount} 张。缺少外部成交频率，无法判断真实变现速度。`,
             confidence: "medium",
             dataSufficiency: liquidityDataSufficiency,
             evidence: [
               evidence(
                 "financials.staleValuationCount",
-                "过期估值",
-                `${snapshot.financials.staleValuationCount} 张`,
+                en ? "Stale valuations" : "过期估值",
+                en ? `${snapshot.financials.staleValuationCount} cards` : `${snapshot.financials.staleValuationCount} 张`,
               ),
             ],
           },
@@ -284,15 +294,15 @@ export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): Por
         dataSufficiency: collectibleDataSufficiency,
         findings: [
           {
-            title: "档案完整度",
-            content: `核心字段平均完整度 ${snapshot.coverage.coreFieldCompletenessAverage}%，有图片的卡牌 ${snapshot.coverage.imageCoverageCount} 张，待完善 ${snapshot.coverage.incompleteCardCount} 张。`,
+            title: en ? "Record completeness" : "档案完整度",
+            content: en ? `Core fields are ${snapshot.coverage.coreFieldCompletenessAverage}% complete. ${snapshot.coverage.imageCoverageCount} cards have photos. ${snapshot.coverage.incompleteCardCount} records need attention.` : `核心字段平均完整度 ${snapshot.coverage.coreFieldCompletenessAverage}%，有图片的卡牌 ${snapshot.coverage.imageCoverageCount} 张，待完善 ${snapshot.coverage.incompleteCardCount} 张。`,
             confidence: "high",
             dataSufficiency: collectibleDataSufficiency,
             evidence: [
               evidence(
                 "coverage",
-                "待完善卡牌",
-                `${snapshot.coverage.incompleteCardCount} 张`,
+                en ? "Incomplete records" : "待完善卡牌",
+                en ? `${snapshot.coverage.incompleteCardCount} cards` : `${snapshot.coverage.incompleteCardCount} 张`,
               ),
             ],
           },
@@ -306,7 +316,7 @@ export function buildFallbackPortfolioAnalysis(snapshot: PortfolioSnapshot): Por
       affectedCount: item.count,
       sourcePath: `attentionItems.${item.type}`,
     })),
-    actionItems: fallbackActions(snapshot),
+    actionItems: fallbackActions(snapshot, en),
   };
 
   return normalizePortfolioAnalysis(report);

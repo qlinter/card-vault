@@ -133,11 +133,19 @@ export function studioConfigured(settings:StudioRuntime) {
   return Boolean(settings.apiKey && (!settings.reader || settings.reader.apiKey));
 }
 
-export function studioEntryDefaults() {
+export function getStudioEntrySettings(revisionOf: (runtime: StudioRuntime) => string) {
   const saved = getAiSettingsFile();
-  const { style, routes } = saved.studio;
-  const available = studioStyles.filter(id => studioConfigured(resolveStudio(saved, id, routes[id] ?? {})));
-  return { style, available };
+  const { style, routes, automatic, archive, album } = saved.studio;
+  const services: Partial<Record<StudioStyle["style"], string>> = {};
+  const revisions: typeof services = {};
+  const available = studioStyles.filter(id => {
+    const runtime = resolveStudio(saved, id, routes[id] ?? {});
+    revisions[id] = revisionOf(runtime);
+    const providers = new Set([runtime.reader?.provider ?? runtime.provider, runtime.provider]);
+    services[id] = Array.from(providers, provider => provider === "minimax" ? "MiniMax" : "OpenAI").join(" + ");
+    return studioConfigured(runtime);
+  });
+  return { style, available, automatic, services, revisions, archive, album };
 }
 
 export function getAiSettings(): ActiveAiSettings {

@@ -60,6 +60,11 @@ test("entry finance requires real dates, quantities and valuation sources", () =
   form.set("quantity","1.5");
   assert.throws(()=>transactionInput(form),/数量/);
   form.set("quantity","2");
+  for (const text of ["2e1", "0x20", "3.0", "2147483648"]) {
+    form.set("quantity", text);
+    assert.throws(() => transactionInput(form), /数量/, text);
+  }
+  form.set("quantity", "2");
   assert.equal(transactionInput(form).quantity,2);
   form.set("secondaryAmount","5");
   assert.throws(()=>transactionInput(form),/只能填写一种币种/);

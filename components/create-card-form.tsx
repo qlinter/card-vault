@@ -19,11 +19,13 @@ import { CardForm } from "@/components/card-form";
 import { CardEntryTemplatePanel } from "@/components/card-entry-template-panel";
 import {
   cardEntryDraftTitle,
+  draftPageSize,
   draftConflictMessage,
   hasCardEntryDraftContent,
   readCardFormValues
 } from "@/lib/card-entry-domain";
-import type { CardEntryDraftSummary } from "@/lib/card-entry-drafts";
+import type { CardEntryDraftSummary, DraftPage } from "@/lib/card-entry-drafts";
+import { useDraftDirectory } from "./use-draft-directory";
 import type { CardEntryQueueItemSummary } from "@/lib/card-entry-queue-domain";
 import type { CardFormValues } from "@/lib/card-form-values";
 import type { DraftImage } from "@/lib/card-entry-draft-images.js";
@@ -43,7 +45,7 @@ type CreateCardFormProps = {
   studioDefaults:EntryDefaults;
   previousStudio?:string;
   initialMessage?: string;
-  recentDrafts: CardEntryDraftSummary[];
+  recentDrafts: DraftPage;
   queueItem?: CardEntryQueueItemSummary;
   queueNavigation?: { previousId?: string; nextId?: string };
   queuePanel?: ReactNode;
@@ -108,6 +110,8 @@ export function CreateCardForm({
   const [conflict, setConflict] = useState(false);
   const copyingRef = useRef(false);
   const [copying, setCopying] = useState(false);
+  const editRevision = useRef(0);
+  const savedRevision = useRef(0);
   const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const saveChainRef = useRef<Promise<void>>(Promise.resolve());
   const preparingSubmitRef = useRef(false);
@@ -123,7 +127,11 @@ export function CreateCardForm({
         ? "队列图片已就绪；填写内容会自动保存为草稿。"
         : ""
   );
-  const [drafts, setDrafts] = useState(recentDrafts);
+  const directory = useDraftDirectory(recentDrafts);
+  const { remember } = directory;
+  const { locale } = useLanguage();
+  const en = locale === "en";
+  const draftSearch = en ? "Search all drafts" : "搜索全部草稿";
   const [formIssue, setFormIssue] = useState<{ message: string; field?: string } | null>(null);
   useEffect(() => {
     if (state.error === draftConflictMessage) {
@@ -219,17 +227,10 @@ export function CreateCardForm({
         ? "草稿已保存；队列图片会继续保留。"
         : images.length ? "草稿和图片已保存，可在重新打开后继续录入。" : "草稿已保存。"
     );
-    setDrafts((current) => {
-      const next: CardEntryDraftSummary = {
-        id: result.id!, version: result.version!,
-        title: cardEntryDraftTitle(values),
-        updatedAt: result.updatedAt!
-      };
-      return [next, ...current.filter((draft) => draft.id !== next.id)].slice(
-        0,
-        8
-      );
-    });
+    remember({
+      id: result.id, version: result.version,
+      title: cardEntryDraftTitle(values), updatedAt: result.updatedAt
+    }, !id);
 
     const url = new URL(window.location.href);
     url.searchParams.set("draft", result.id);
@@ -244,7 +245,7 @@ export function CreateCardForm({
       `${url.pathname}${url.search}${url.hash}`
     );
     return result.id;
-  }, [queueItem, initialImages.length]);
+  }, [queueItem, initialImages.length, remember]);
 
   async function saveCopy() {
     if (copyingRef.current || !formRef.current) return;
@@ -273,6 +274,7 @@ export function CreateCardForm({
     if (!form) return;
     navigatingRef.current = true;
     if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
+    form.inert = true;
     setDraftStatus("正在保存当前草稿...");
     const values = readCardFormValues(new FormData(form));
     saveChainRef.current = saveChainRef.current
@@ -288,6 +290,7 @@ export function CreateCardForm({
       }
       window.location.assign(destination);
     } catch (error) {
+      form.inert = false;
       setDraftStatus(error instanceof Error ? error.message : "切换前保存草稿失败。");
       navigatingRef.current = false;
     }
@@ -304,8 +307,22 @@ export function CreateCardForm({
         void navigateAfterSaving(href);
       }
     }
+    function saveBeforeLink(event: MouseEvent) {
+      if (savedRevision.current === editRevision.current || event.defaultPrevented || event.button ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !(event.target instanceof Element)) return;
+      const link = event.target.closest<HTMLAnchorElement>(".entry-page .page-back, .entry-draft-panel a, .topbar a");
+      if (!link || link.target || link.hasAttribute("download") || link.origin !== window.location.origin) return;
+      event.preventDefault();
+      if (!preparingSubmitRef.current && !submittingRef.current && !copyingRef.current) {
+        void navigateAfterSaving(link.pathname + link.search + link.hash);
+      }
+    }
+    document.addEventListener("click", saveBeforeLink, true);
     window.addEventListener("card-entry:navigate", handleEntryNavigation);
-    return () => window.removeEventListener("card-entry:navigate", handleEntryNavigation);
+    return () => {
+      document.removeEventListener("click", saveBeforeLink, true);
+      window.removeEventListener("card-entry:navigate", handleEntryNavigation);
+    };
   }, [navigateAfterSaving]);
 
   useEffect(() => {
@@ -314,6 +331,7 @@ export function CreateCardForm({
     mountedRef.current = true;
 
     function scheduleSave(event: Event) {
+      const revision = ++editRevision.current;
       if (event.target instanceof HTMLElement && event.target.matches(":valid")) {
         clearCardFieldError(event.target);
       }
@@ -325,6 +343,7 @@ export function CreateCardForm({
           .then(async () => {
             try {
               await persistDraft(values);
+              savedRevision.current = revision;
             } catch (error) {
               if (mountedRef.current) {
                 setDraftStatus(
@@ -387,7 +406,7 @@ export function CreateCardForm({
         const result = await response.json().catch(() => ({})) as { error?: string; latest?: CardEntryDraftSummary };
         if (response.status === 409 && result.latest?.id === id) {
           const latest = result.latest;
-          setDrafts(items => items.map(item => item.id === id ? latest : item));
+          directory.replace(latest);
           setConfirmDelete(latest);
         } else setDraftStatus(result.error || "草稿删除失败。");
         return;
@@ -398,7 +417,7 @@ export function CreateCardForm({
         window.location.assign("/cards/new");
         return;
       }
-      setDrafts((current) => current.filter((draft) => draft.id !== id));
+      directory.removed(id);
     } catch {
       setDraftStatus("草稿删除失败，请重试。");
     } finally {
@@ -470,17 +489,23 @@ export function CreateCardForm({
 
   return (
     <div className="entry-workbench-layout" data-card-entry-workspace>
-      {drafts.some(draft => draft.id !== draftId) ? <details className="entry-draft-panel panel">
-        <summary><UiText text="未完成草稿" /> · {drafts.length}</summary>
+      {directory.total > (draftId ? 1 : 0) ? <details className="entry-draft-panel panel">
+        <summary><UiText text="未完成草稿" /> · {directory.total}</summary>
         <div className="entry-draft-heading">
-          <div>
-            <strong><UiText text={"录入草稿"} /></strong>
-          </div>
-          <a href="/cards/new" className="btn btn-secondary"><UiText text={"新建空白"} /></a>
+          {directory.total > draftPageSize || directory.q
+            ? <input type="search" aria-label={draftSearch} placeholder={draftSearch} maxLength={160}
+                value={directory.q} onChange={event => { setConfirmDelete(null); directory.browse(event.target.value, 1); }} />
+            : <strong><UiText text="录入草稿" /></strong>}
+          <a href="/cards/new" className="btn btn-secondary"><UiText text="新建空白" /></a>
         </div>
-
-          <div className="entry-draft-list">
-            {drafts.map((draft) => (
+        <div className="entry-draft-list" aria-busy={directory.busy}>
+          {directory.failed
+            ? <button type="button" className="btn btn-secondary" onClick={() => directory.browse(directory.q, directory.page)}>
+                {en ? "Could not load drafts. Retry" : "未能读取草稿，点击重试"}
+              </button>
+            : directory.busy ? <span className="muted" role="status">{en ? "Searching…" : "查找中…"}</span>
+            : !directory.items.length ? <span className="muted" role="status">{en ? "No matching drafts" : "没有匹配的草稿"}</span>
+            : directory.items.map((draft) => (
               <div
                 className={`entry-draft-item${
                   draft.id === draftId ? " is-active" : ""
@@ -507,7 +532,14 @@ export function CreateCardForm({
                 </UiElement>}
               </div>
             ))}
-          </div>
+        </div>
+        {directory.pages > 1 && !directory.failed && !directory.busy && <div className="entry-draft-pager">
+          <button type="button" className="btn btn-secondary" disabled={directory.page === 1}
+            onClick={() => { setConfirmDelete(null); directory.browse(directory.q, directory.page - 1); }}><UiText text="上一页" /></button>
+          <span aria-live="polite">{directory.page} / {directory.pages}</span>
+          <button type="button" className="btn btn-secondary" disabled={directory.page === directory.pages}
+            onClick={() => { setConfirmDelete(null); directory.browse(directory.q, directory.page + 1); }}><UiText text="下一页" /></button>
+        </div>}
       </details> : null}
 
       <div className="entry-form-column">

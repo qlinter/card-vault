@@ -1,6 +1,6 @@
 export const structureFields = ["playerName", "sport", "team", "brand", "year", "productLine", "gradingCompany", "collectionStatus"] as const;
 export type StructureField = typeof structureFields[number];
-export const cardAttributeFields = ["isRookie", "isAutograph", "isPatch", "isSerialNumbered"] as const;
+export const cardAttributeFields = ["isRookie", "isAutograph", "isPatch", "isSerialNumbered", "isJerseyMatch"] as const;
 export type CardAttributeField = typeof cardAttributeFields[number];
 export type CardAttributeSummary = { count: number; quantity: number; value: number; valuedCount: number; soldCount: number };
 export type DataIssue = { key: string; label: string; financial: boolean };

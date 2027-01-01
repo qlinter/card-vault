@@ -1,6 +1,6 @@
 /* Shared roles. Themes change color; a role keeps its typography and geometry. */
 :root {
-  --font-ui: Arial, "Microsoft YaHei", sans-serif;
+  --font-ui: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
   --font-exhibit: Georgia, "Times New Roman", "SimSun", serif;
   --font-code: Consolas, "Courier New", monospace;
   --text-xs: .75rem;
@@ -10,7 +10,7 @@
   --text-lg: 1.125rem;
   --text-xl: 1.25rem;
   --text-2xl: 1.5rem;
-  --text-title: clamp(1.75rem, 3vw, 2.25rem);
+  --text-title: 1.75rem;
   --text-metric: clamp(1.25rem, 2vw, 1.75rem);
   --text-metric-large: 2.25rem;
   --text-exhibit-title: clamp(30px, 3.1vw, 44px);
@@ -29,7 +29,13 @@
   --control-radius: 8px;
   --panel-radius: 12px;
   --header-height: 64px;
-  --panel-space: 1.125rem;
+  --panel-space: 1.25rem;
+  --page-width: 1200px;
+  --page-top: 1.75rem;
+  --field-gap: .875rem;
+  --action-gap: .625rem;
+  --heading-gap: 1.25rem;
+  --table-cell: .85rem 1rem;
   --section-gap: 1rem;
   --selection: color-mix(in srgb, var(--teal) 9%, var(--surface));
   --selection-edge: color-mix(in srgb, var(--teal) 35%, var(--surface));
@@ -39,6 +45,12 @@
 @media (max-width: 640px) {
   :root {
     --header-height: 108px;
+    --page-top: 1rem;
+    --heading-gap: 1rem;
+    --field-gap: .65rem;
+    --action-gap: .5rem;
+    --text-title: 1.5rem;
+    --table-cell: .7rem .65rem;
     --panel-space: .875rem;
     --section-gap: .75rem;
   }

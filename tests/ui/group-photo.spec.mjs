@@ -1,4 +1,4 @@
-import { installStudioPhoto } from "./group-photo-fixture.mjs";
+import { installLightingService, installStudioPhoto } from "./group-photo-fixture.mjs";
 import { expect, test } from "@playwright/test";
 import { readFile, rm } from "node:fs/promises";
 import path from "node:path";
@@ -8,6 +8,7 @@ import { uiDatabasePath, withUiDatabase } from "./database-fixture.mjs";
 
 test("all four layouts require accepted studio images even when every original exists",async ({page})=>{
   const group="Only gallery sources fixture";
+  const reset = await installLightingService();
   withUiDatabase(db=>{
     for(let i=0;i<3;i++){
       const id="only-gallery-"+i;
@@ -34,7 +35,7 @@ test("all four layouts require accepted studio images even when every original e
     }
     await page.getByRole("button",{name:"移出缺图卡牌"}).click();
     await expect(page.locator(".group-photo-heading small")).toHaveText("已选 0 / 3");
-  } finally {withUiDatabase(db=>db.prepare("DELETE FROM Card WHERE playerName=?").run(group));}
+  } finally {await reset(); withUiDatabase(db=>db.prepare("DELETE FROM Card WHERE playerName=?").run(group));}
 });
 
 test("a face-only PNG includes a selection beyond the wall limit and supports crop correction", async ({ page }) => {
@@ -347,6 +348,7 @@ test("four studio styles render together in every layout using only accepted ima
     }
   });
   try {
+    clean.push(await installLightingService());
     for (const [i,file] of files.entries()) {
       const bytes=await sharp(path.join("public/studio-style",file)).png().toBuffer();
       clean.push(await installStudioPhoto("styles-"+i,bytes));

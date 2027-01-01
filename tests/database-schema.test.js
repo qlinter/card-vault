@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
 const { DatabaseSync } = require("node:sqlite");
-const { initializeDatabase, schemaVersion } = require("../scripts/database-schema");
+const { initializeDatabase, validateDatabase, schemaVersion } = require("../scripts/database-schema");
 
 function temporaryDatabase(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "card-vault-schema-test-"));
@@ -25,6 +25,42 @@ test("opening a collection without image ranks preserves its previous front imag
   const db = new DatabaseSync(dbPath);
   try { assert.deepEqual(db.prepare("SELECT id FROM CardImage ORDER BY sortOrder,createdAt,id").all().map(image => image.id), ["front", "back"]); }
   finally { db.close(); }
+});
+
+test("an original v1.8.3 collection gains only a manual jersey flag and backups stay byte-identical", t => {
+  const original = temporaryDatabase(t);
+  initializeDatabase(original);
+  const old = new DatabaseSync(original);
+  let before;
+  try {
+    old.exec("ALTER TABLE Card DROP COLUMN isJerseyMatch");
+    old.exec("INSERT INTO Card(id,playerName,cardTitle,sport,serialNumber,cardNumber,isSerialNumbered) VALUES" +
+      "('match','Player 23','Card','Football','23','23',1),('plain','Player','Card','Other',NULL,NULL,0)");
+    before = old.prepare("SELECT * FROM Card ORDER BY id").all();
+  } finally { old.close(); }
+  const bytes = fs.readFileSync(original);
+  validateDatabase(original);
+  assert.deepEqual(fs.readFileSync(original), bytes);
+  const copy = temporaryDatabase(t);
+  fs.copyFileSync(original, copy);
+  assert.equal(initializeDatabase(copy).initialized, false);
+  const db = new DatabaseSync(copy);
+  try {
+    const rows = db.prepare("SELECT * FROM Card ORDER BY id").all();
+    assert.deepEqual(rows.map(row => ({ ...row })), before.map(row => ({ ...row, isJerseyMatch: 0 })));
+    assert.throws(() => db.exec("UPDATE Card SET isJerseyMatch=2"), /CHECK/);
+    assert.throws(() => db.exec("UPDATE Card SET isJerseyMatch=NULL"), /NOT NULL/);
+    db.exec("UPDATE Card SET isJerseyMatch=1 WHERE id='plain'");
+    db.exec("INSERT INTO Card(id,playerName,cardTitle,sport) VALUES('new','Player','New','Football')");
+  } finally { db.close(); }
+  const marked = fs.readFileSync(copy);
+  initializeDatabase(copy);
+  assert.deepEqual(fs.readFileSync(copy), marked);
+  const read = new DatabaseSync(copy, { readOnly:true });
+  try {
+    assert.deepEqual(read.prepare("SELECT isJerseyMatch FROM Card ORDER BY id").all().map(row => row.isJerseyMatch), [0,0,1]);
+  } finally { read.close(); }
+  assert.deepEqual(fs.readFileSync(original), bytes);
 });
 
 test("financial schema preserves manual FX history and initializes idempotently", (t) => {

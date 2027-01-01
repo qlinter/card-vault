@@ -21,7 +21,7 @@ import { prisma } from "@/lib/prisma";
 import { errorMessage } from "@/lib/feedback-messages";
 import { normalizeReturnTo } from "@/lib/query-params";
 import { isIncoming } from "@/lib/financial-history";
-import { lastAcquisitionMessage } from "@/lib/card-quantity";
+import { lastAcquisitionMessage, storedQuantity } from "@/lib/card-quantity";
 import { calculatePositions, resolvePositionCollectionStatus } from "@/lib/position-accounting";
 
 type FinancialRecordType = "transaction" | "expense" | "valuation";
@@ -39,7 +39,7 @@ async function mutateHistory(
     await transaction.card.update({
       where: { id: cardId },
       data: {
-        ...(history.transactions.length ? { holdingQuantity: calculatePositions(history)[0]?.remainingQuantity ?? 0 } : {}),
+        ...(history.transactions.length ? { holdingQuantity: storedQuantity(calculatePositions(history)[0]?.remainingQuantity ?? 0) } : {}),
         collectionStatus: resolvePositionCollectionStatus(card.collectionStatus, history)
       }
     });

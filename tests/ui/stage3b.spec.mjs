@@ -32,6 +32,7 @@ for (const locale of ["zh","en"]) test("Data removes history and duplicate searc
   });
   await page.getByRole("link", { name: locale === "en" ? "Overview" : "总览", exact: true }).click();
   await page.getByRole("button",{name:/^(组合分析|Portfolio Analysis)$/}).click();
+  await page.getByRole("button", { name: /^(发送汇总并分析|Send summary to AI)$/ }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await expect(page.getByText("Stage 3B offline fixture",{exact:true})).toBeVisible();
 });

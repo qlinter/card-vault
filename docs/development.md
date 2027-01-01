@@ -4,7 +4,16 @@
 
 ## 开发环境
 
-使用 Node.js 24.x（最低 24.15.0）、`package.json` 指定的 npm 版本及项目锁文件，按根目录 [README](../README.md#本地启动) 启动。`start-desktop.bat` 会检查依赖、准备 Electron，并在构建缺失或过期时重新构建。首次下载需要网络；npmmirror 环境可使用对应 Electron 镜像，也可通过 `ELECTRON_MIRROR` 配置。
+使用 Node.js 24.x（最低 24.15.0）和 `package.json` 指定的 npm。日常启动见 [README](../README.md#本地启动)。手动启动时，在项目根目录按顺序执行以下命令。初始化前请核对目标数据路径。
+
+```powershell
+npm ci
+npm run db:init
+npm run build
+npm run electron
+```
+
+首次启动需要下载依赖和 Electron。npmmirror 环境可使用对应 Electron 镜像，也可通过 `ELECTRON_MIRROR` 配置。
 
 本地服务优先使用 3000–3019，端口占用或被 Windows 保留时由系统分配回环端口。开发配置位于 `%APPDATA%\Card Vault Development`；实际收藏路径以设置中的存储信息为准。路径迁移必须使用应用入口，规则见[数据管理](./data-guide.md#backup)。
 
@@ -27,13 +36,19 @@
 
 按 ID 扫描卡库用 [cardPages](../lib/card-batches.ts)，已知 ID 集合用 `cardBatches` 分批，分享集按原顺序关联图片用 `orderedCards`。分批仅限制单次查询规模。需要一致性时，在同一事务或快照里读取，跨请求使用 [dataRevision](../lib/prisma.ts) 核对。合影目录首次下发全部 ID、私密状态和可用性，详情按 100 张加载，图片解码在事务外执行。
 
-[请求读取](../lib/request-body.ts)按流累计字节并保留跨块的 UTF-8 字符，即使没有 Content-Length 也会限制大小。账户、草稿和导入导出使用 `readRequestText`。合影选卡、分享选卡和同卡模型对比通过 `readJsonObject` 区分无效格式与超限，选卡请求用 `isCardIdBatch` 校验数量、长度和唯一性。文件上传另验大小、格式与解码结果。
+请求大小由 [request-body.ts](../lib/request-body.ts) 按流累计字节，无论是否声明 Content-Length。文本用 `readRequestText`，JSON 对象用 `readJsonObject`，上传用 `readBoundedFormData`。图片数量和字节上限集中在 [card-image-limits.js](../lib/card-image-limits.js)，保存时另外校验格式与解码结果。
+
+[import-workbook.ts](../lib/import-workbook.ts) 处理表格上传、工作簿读取和模板。[tabular-data.js](../lib/tabular-data.js) 统一行列限制、压缩包检查和 CSV 转义。流式导出按行编码，只在开头写一次 BOM。[card-export-selection.ts](../lib/card-export-selection.ts) 共用选卡上限、去重和状态恢复逻辑。
 
 财务计算统一由 `financial-reporting.ts` 编排，币种和历史投影独立维护。组合统计由 `portfolio-batch.ts` 分批聚合，导航、类型和明细选择各在相应模块；服务缓存受资料修订号与有效期约束。冻结参考实现仅用于测试，不成为运行时依赖。
 
 桌面和命令行从 `lib/storage-paths-core.js` 解析数据路径，Web 层入口为 `lib/storage-paths.ts`。编码检查覆盖源文件和测试，跳过本机数据、上传目录、备份、构建产物与测试运行目录。
 
 录入与详情复用 `FinancialRecordFields`，录入与导入的初始财务写入复用 `card-entry-finance-service.ts`。回顾页面和导出由 [collection-recap-service.ts](../lib/collection-recap-service.ts) 按指定 ID 分批读取代表卡牌并恢复选择顺序，共用统计定义。并发、超时和清理规则见[导出资源与规模边界](./data-guide.md#导出资源与规模边界)。下载测试核对文件内容与 `X-Export-Size`，如有 `Content-Length` 也一并校验。
+
+桌面顶栏和各页共用容器宽度，收藏、展示、统计靠右，窄窗下单独成行。收藏页仅复用同一库同一数据版本的筛选选项，卡牌、计数与估值仍在同一事务中读取。展墙只检查展馆图的文件结构，实际下载时再校验像素，图像不可用时回退到原照缩略图及其旋转角度。
+
+统计页在读取原始记录的同一轮中汇总最近 7 天和 30 天的活动。数据版本、未来事件或时间边界到达都会使缓存失效。统计周期和跟进状态在每次进入总览时重新读取，整理页保留按需获取任务列表的接口。
 
 收藏和统计的筛选字段由 `portfolio-analysis-scope.ts` 定义，首页单独处理排序。展墙和浏览接口使用 `showcase.ts` 的搜索范围与排序，展签字段由 `showcase-presentation.ts` 定义。浏览收藏回顾时按数据库解码后的日期判断期间，翻页游标按实际扫描批次推进。
 
@@ -78,7 +93,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 
 | 用途 | 字号 | 字重 |
 | --- | --- | --- |
-| 页面主标题 | 28–36px，随窗口变化 | 700 |
+| 页面主标题 | 28px，640px 及以下为 24px | 700 |
 | 弹窗标题 | 24px | 600 |
 | 模块标题 | 18px | 600 |
 | 卡牌／子模块标题 | 16px | 600 |
@@ -86,7 +101,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 | 字段标签、紧凑按钮和表格内容 | 13px | 标签／按钮 500，表格正文 400 |
 | 注释、辅助信息、图表刻度 | 12px | 400，必要的状态强调使用 500 |
 
-- 管理界面使用 Arial、Microsoft YaHei 和系统无衬线回退。键位与代码用等宽字体；财务数值使用等宽数字。统计摘要为 20–28px，回顾重点数量为 36px。
+- 管理界面使用 Segoe UI、Microsoft YaHei UI、Microsoft YaHei、PingFang SC 和系统无衬线回退。统一使用 PageHeading 放置主标题、返回入口和常用操作，首页与展墙沿用同一层级。键位与代码用等宽字体；财务数值使用等宽数字。统计摘要为 20–28px，回顾重点数量为 36px。
 - 常规输入和按钮以 40px 为基准，紧凑控件为 36px，图标工具为 32px。触屏规则保留至少 44px 的目标区域。控件圆角为 8px，面板为 12px。文件输入在 40px 外框内垂直居中。
 - 主操作、次要操作、取消和危险操作使用现有公共按钮角色。多行文字允许控件自然增高。正文、链接、财务状态和按钮文字的对比度目标为 4.5:1。
 - `lib/vault-mark.ts` 为桌面、顶栏、登录和锁屏共用的标志。B+ 竞速连字采用透明背景、无描边，午夜主题在 `app/themes.css` 中切换字色。改动图形或默认配色后，执行 `npm run make:icon` 更新 `build/icon.png` 和 `build/icon.ico`，再用 `npm run make:icon -- --check` 核对。Windows 窗口、安装/卸载程序与浏览器图标使用同一 ICO。导航及设置分区图标由 `components/workspace-icon.tsx` 提供，随主题换色，保留可见标签。收藏缩略图完整显示卡边，列表视图限制图片高度。窄窗下优先换行，检查英文长标签以及筛选展开时的宽度。
@@ -110,7 +125,7 @@ Electron 的存储和 AI IPC 在同源及主框架验证后校验账户 Cookie�
 | `npm run check:architecture` / `lint` / `typecheck` | 本地模块存在性、循环依赖、客户端边界、静态检查 |
 | `npm run test:coverage` | 模块测试与覆盖率门槛 |
 | `npm run build` | 生成 Prisma 客户端、前置检查与生产构建 |
-| `npm run test:security` / `test:card` / `test:share` / `test:showcase` / `test:management` / `test:scout` / `test:export` | 隔离数据与模拟服务下的业务、安全及导出验证 |
+| `npm run test:security` / `test:card` / `test:share` / `test:showcase` / `test:management` / `test:protections` / `test:scout` / `test:export` | 隔离数据与模拟服务下的业务、安全及导出验证 |
 | `npm run test:studio` | 用隔离数据库和模拟服务验证本次取景、选卡暂停、判卡复用、单独复核、收费确认、队列中断恢复、额度不足和图片版本冲突，不调用在线模型 |
 | `npm run test:ui` | 中英文、主题、窗口尺寸与严格截图比较 |
 | `npx playwright test tests/ui/group-photo.spec.mjs tests/ui/group-photo-ai.spec.mjs` | 复查四种合影构图、四款摄影样式混排、手动校准和模拟展台精修 |
@@ -211,11 +226,12 @@ npm.cmd run release:win
 <a id="windows-发布流程"></a>
 ### 发布流程
 
-将最终提交推送到 master，等待同一提交的 GitHub Quality 工作流中 `release-check` 通过，再从干净工作区打包。发布脚本通过 GitHub CLI 按提交号核对检查结果。源码或锁文件更改后重新检查。发布时，版本标签、构建清单和发布页须指向同一提交。
+将最终提交推送到 master，等待同一提交的 GitHub Quality 工作流中 `release-check` 通过，再从干净工作区打包。发布脚本通过 GitHub CLI 按提交号核对最新 push 运行及其 `release-check` 任务，跳过的任务不算通过。打包前再次核对提交和工作区，打包工具不会自动发布。源码或锁文件更改后重新检查。发布时，版本标签、构建清单和发布页须指向同一提交。
 
 | 命令 | 覆盖范围 |
 | --- | --- |
 | `npm run release:win` | 完整流程，执行源码检查、生产构建、打包与包内实测 |
+| `npm run release:win -- --from-quality` | 复用当前提交在 GitHub 上已通过的 `release-check`。本地重查依赖、生成 Prisma 客户端、生产构建并完成包内实测和产物校验 |
 | `npm run release:win:package` | 适用于已完成源码验收的重新打包。校对依赖与锁文件，生成 Prisma 客户端并重建生产版本。跳过完整源码检查和包内运行测试，保留依赖审计、结构、版本、签名、大小及哈希校验 |
 | `node scripts/release-win.js --package-only --plan` | 只显示执行计划 |
 | `npm run package:win` | 本地基础打包，仅生成安装版 |
@@ -232,9 +248,7 @@ npm.cmd run release:win
 - PFX：`WINDOWS_CERTIFICATE_BASE64`、`WINDOWS_CERTIFICATE_PASSWORD`
 - Microsoft Artifact Signing：`CARD_VAULT_AZURE_SIGN_ENDPOINT`、`CARD_VAULT_AZURE_SIGN_ACCOUNT`、`CARD_VAULT_AZURE_SIGN_PROFILE`、`CARD_VAULT_AZURE_SIGN_PUBLISHER`、`AZURE_TENANT_ID`、`AZURE_CLIENT_ID`、`AZURE_CLIENT_SECRET`
 
-仅保留 `.github/workflows/release-windows.yml` 作为手动及复用发布入口，移除重复的候选工作流；质量工作流只执行检查，不打包。
-
-工作流上传通过完整发布检查的安装包、便携包、SHA-256 清单与 `release-*.json` 构建清单；配置签名时额外要求 Authenticode 与时间戳复核通过。
+质量工作流只运行检查。Windows 工作流将安装包、便携包、SHA-256 清单与构建清单保存为 Actions 产物，仍需单独发布 GitHub Release。
 
 <a id="windows-手工复核"></a>
 ### 手工复核

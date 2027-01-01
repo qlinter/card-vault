@@ -38,8 +38,12 @@ for (const locale of ["zh", "en"]) {
     await expect(advanced.locator('[name="isAutograph"]')).toBeVisible();
     await expect(page.getByTestId("home-card-grid").locator(".card-item")).toHaveCount(24);
     const link = page.getByRole("link", { name: labels.filtered, exact: true });
-    // Unsaved form changes must not silently alter the scope of the displayed results.
-    await page.locator('input[name="q"]').fill("Not applied");
+    // Statistics follows applied results even through an automatic keyword change.
+    const homeSearch = page.locator('input[name="q"]');
+    await homeSearch.fill("No match");
+    await expect(link).toHaveAttribute("href", /q=No\+match/);
+    await homeSearch.fill("Import UI");
+    await homeSearch.press("Enter");
     await expect(link).toHaveAttribute("href", `/portfolio?${query}`);
     for (const width of [1440, 1100]) {
       await page.setViewportSize({ width, height: 1000 });
@@ -105,7 +109,8 @@ test("CSV download respects selection across pages and the public filter", async
   expect(ids).toHaveLength(2);
   const downloadedText = async () => {
     const ready = page.waitForEvent("download");
-    await page.getByRole("button", { name: "CSV", exact: true }).click();
+    await page.getByRole("combobox", { name: "文件格式" }).selectOption("csv");
+    await page.getByRole("button", { name: /^导出(当前结果|选中卡牌)$/ }).click();
     const download = await ready;
     const stream = await download.createReadStream();
     const chunks = [];
@@ -133,6 +138,32 @@ test("failed edit retains fields, choices and newly selected images", async ({ p
   expect(fixture(db => db.prepare("SELECT playerName FROM Card WHERE id='management-ui'").get().playerName)).toBe("卡牌数量");
 });
 
+test("returning to filtered cards skips an edit even when it was missing from session storage", async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "card-vault-navigation-v1" && location.pathname.endsWith("/edit")) return;
+      return original.call(this, key, value);
+    };
+  });
+  await page.goto("/?q=卡牌数量&sort=yearAsc", { waitUntil: "networkidle" });
+  await page.getByTestId("home-card-grid").locator(".card-item a").first().click();
+  await page.locator(".page-heading").getByRole("link", { name: "编辑", exact: true }).click();
+  await page.getByRole("button", { name: "保存修改", exact: true }).click();
+  await expect(page).toHaveURL(/success=updated/);
+  await page.getByRole("link", { name: "返回上一页", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/" && url.searchParams.get("q") === "卡牌数量" && url.searchParams.get("sort") === "yearAsc");
+  await expect(page.locator('input[name="q"]')).toHaveValue("卡牌数量");
+});
+
+test("a direct card link with a return target never restores an unrelated filter", async ({ page }) => {
+  await page.goto("/?q=Racing", { waitUntil: "networkidle" });
+  const returnTo = "/?q=卡牌数量&sort=yearDesc";
+  await page.goto("/cards/management-ui?returnTo=" + encodeURIComponent(returnTo), { waitUntil: "networkidle" });
+  await page.getByRole("link", { name: "返回上一页", exact: true }).click();
+  await expect(page).toHaveURL(url => decodeURIComponent(url.pathname + url.search) === returnTo);
+});
+
 for (const blockedStorage of [false, true]) {
   test(`Back after editing returns to filtered cards, including reload and unavailable storage (${blockedStorage})`, async ({ page }) => {
     if (blockedStorage) await page.addInitScript(() => { Storage.prototype.getItem = () => { throw new Error("storage disabled"); }; Storage.prototype.setItem = () => { throw new Error("storage disabled"); }; });
@@ -152,7 +183,7 @@ for (const blockedStorage of [false, true]) {
   });
 }
 
-for (const blockedStorage of [false, true]) test(`cancelled repeated edits are skipped while ordinary detail navigation returns one step (${blockedStorage})`, async ({ page }) => {
+for (const blockedStorage of [false, true]) test(`cancelled repeated edits are skipped while ordinary detail navigation returns one step (${blockedStorage})`, async ({ page, baseURL }) => {
   if (blockedStorage) await page.addInitScript(() => { Storage.prototype.getItem = () => { throw new Error("storage disabled"); }; Storage.prototype.setItem = () => { throw new Error("storage disabled"); }; });
   await page.goto("/?q=卡牌数量", { waitUntil: "networkidle" });
   await page.getByTestId("home-card-grid").locator(".card-item a").first().click();
@@ -161,10 +192,10 @@ for (const blockedStorage of [false, true]) test(`cancelled repeated edits are s
     await page.getByRole("link", { name: "取消", exact: true }).click();
   }
   await page.getByRole("link", { name: "返回上一页", exact: true }).click();
-  await expect(page).toHaveURL("http://127.0.0.1:3360/?q=卡牌数量");
+  await expect(page).toHaveURL(new URL("/?q=卡牌数量", baseURL).href);
   await page.getByTestId("home-card-grid").locator(".card-item a").first().click();
   await page.getByRole("link", { name: "返回上一页", exact: true }).click();
-  await expect(page).toHaveURL("http://127.0.0.1:3360/?q=卡牌数量");
+  await expect(page).toHaveURL(new URL("/?q=卡牌数量", baseURL).href);
 });
 test("failed financial record preserves entered values and leaves history unchanged", async ({ page }) => {
   await page.goto("/cards/management-ui", { waitUntil: "networkidle" });
@@ -185,10 +216,11 @@ test("failed financial record preserves entered values and leaves history unchan
 });
 test("import preview applies a card and a confirmed undo removes it", async ({ page }) => {
   await page.goto("/settings/data", { waitUntil: "networkidle" });
+  await page.locator("#data-import > summary").click();
   await page.getByLabel("选择文件").setInputFiles({ name: "cards.csv", mimeType: "text/csv", buffer: Buffer.from("playerName,cardTitle,sport\nImport UI,00123,Basketball") });
   await page.getByRole("button", { name: "建立导入预演" }).click(); await expect(page.getByRole("heading", { name: "批次预演与结果" })).toBeVisible();
   const preview = page.getByRole("button", { name: "建立导入预演" });
-  const apply = page.getByRole("button", { name: "执行 / 重试失败行" });
+  const apply = page.getByRole("button", { name: "确认导入", exact: true });
   await page.getByLabel("重复卡牌").selectOption("update");
   await expect(apply).toHaveCount(0);
   await preview.click();
@@ -233,20 +265,20 @@ test("wishlist budget persists and reminders can be snoozed", async ({ page }, t
 
 test("management titles follow the locale and Settings owns the shared user guide", async ({ page }) => {
   await page.goto("/settings/data", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("数据");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("备份与数据");
   await expect(page.getByLabel("修改字段")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "预演批量修改" })).toHaveCount(0);
   await page.getByRole("button", { name: "选择语言" }).click();
   await page.getByRole("menuitemradio", { name: "English" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Data");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Backup & data");
   await page.goto("/collection", { waitUntil: "networkidle" });
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Scout");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Goals & search");
   await expect(page.locator('.scout-page > .panel h2')).toHaveText(["Wishlist", "Cross-site search"]);
   await expect(page.getByLabel("Enable local digest notifications")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Help", exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Choose language" }).click();
   await page.getByRole("menuitemradio", { name: "简体中文" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("寻卡");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("目标 & 寻卡");
   await expect(page.locator('.scout-page > .panel h2')).toHaveText(["心愿单", "跨站查询"]);
   await expect(page.getByText("当前没有待整理项目。", { exact: true })).toHaveCount(0);
   await page.goto("/settings", { waitUntil: "networkidle" });
@@ -285,23 +317,23 @@ test("Settings groups data management and fits the minimum Windows window", asyn
   await page.setViewportSize({ width: 1100, height: 760 });
   await page.goto("/settings", { waitUntil: "networkidle" });
   await expect(page.locator(".nav-links").getByRole("link", { name: "统计", exact: true })).toHaveAttribute("href", "/portfolio");
-  await expect(page.locator(".settings-groups > .settings-section")).toHaveText(["账户与安全", "主题", "数据", "AI", "财务"]);
+  await expect(page.locator(".settings-groups > .settings-section")).toHaveText(["账户与安全", "主题", "备份与数据", "AI", "财务"]);
   await expect(page.locator('.settings-help-toggle')).toHaveText(`帮助与版本v${productVersion}`);
-  await page.getByRole("button", { name: "展开数据", exact: true }).click();
+  await page.getByRole("button", { name: "展开备份与数据", exact: true }).click();
   await expect(page).toHaveURL(/settings$/);
   await expect(page.getByRole("heading", { name: "备份与恢复", exact: true })).toBeVisible();
   await expect(page.locator('.data-subsections > section h3').first()).toBeVisible();
-  await expect(page.locator('.data-subsections > section > header h3')).toHaveText(['备份与恢复', '维护', '导入与导出']);
-  await expect(page.getByRole("heading", { name: "维护", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "导入", exact: true })).toBeVisible();
+  await expect(page.locator('.data-tool > summary strong')).toHaveText(['导入表格', '导出表格', '存储与检查']);
+  await expect(page.locator(".data-tool[open]")).toHaveCount(0);
+  await page.locator("#data-export > summary").click();
   await expect(page.locator('.header-settings[aria-current="page"]')).toHaveAccessibleName("设置");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await expect(page.getByRole("heading", { name: "最近批次", exact: true })).toHaveCount(0);
   await expect(page.locator(".selection-actions button")).toHaveCount(0);
   await page.getByLabel("仅导出公开档案").check();
-  await page.getByRole("button", { name: "收起数据", exact: true }).click();
+  await page.getByRole("button", { name: "收起备份与数据", exact: true }).click();
   await expect(page.getByLabel("仅导出公开档案")).toBeHidden();
-  await page.getByRole("button", { name: "展开数据", exact: true }).click();
+  await page.getByRole("button", { name: "展开备份与数据", exact: true }).click();
   await expect(page.getByLabel("仅导出公开档案")).toBeChecked();
   await page.goto("/data-center", { waitUntil: "networkidle" });
   await expect(page).toHaveURL(/settings\/data$/);
@@ -428,7 +460,7 @@ test("share inline actions keep equal fonts, alignment and targeted deletion", a
   await page.setViewportSize({ width: 1100, height: 760 });
   await page.goto("/shares", { waitUntil: "networkidle" });
   const share = page.locator(".share-list-item").filter({ hasText: "Inline actions UI" });
-  const actions = share.locator(".share-list-actions .btn");
+  const actions = share.locator(".share-list-actions > .btn, .share-list-actions > form > .btn");
   await expect(actions).toHaveText(["预览", "编辑", "导出", "删除"]);
   await expect(share.getByRole("button", { name: "删除", exact: true })).toBeVisible();
   await expect(share.locator("details")).toHaveCount(0);
@@ -449,6 +481,14 @@ test("share inline actions keep equal fonts, alignment and targeted deletion", a
   const deleteButton = share.getByRole("button", { name: "Delete", exact: true });
   await deleteButton.focus();
   await page.keyboard.press("Enter");
+  const confirm = share.getByRole("dialog");
+  await expect(confirm).toContainText("Inline actions UI");
+  await expect(confirm).toContainText("0 cards");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await expect(confirm).not.toBeVisible();
+  await expect(share).toHaveCount(1);
+  await deleteButton.click();
+  await confirm.getByRole("button", { name: "Delete collection" }).click();
   await expect(share).toHaveCount(0);
   expect(fixture(db => db.prepare("SELECT COUNT(*) n FROM ShareCollection WHERE id='more-actions-ui'").get().n)).toBe(0);
   expect(fixture(db => db.prepare("SELECT COUNT(*) n FROM ShareCollection WHERE id='ui-share-1'").get().n)).toBe(1);

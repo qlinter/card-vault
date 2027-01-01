@@ -25,6 +25,25 @@ export async function readRequestText(request: Request, limit: number, message =
   }
 }
 
+export async function readBoundedFormData(request: Request, limit: number, message: string) {
+  if (Number(request.headers.get("content-length")) > limit) throw new RequestTooLargeError(message);
+  if (!request.body) throw new Error("请求中没有文件。");
+  let bytes = 0;
+  const bounded = request.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
+    transform(chunk, controller) {
+      bytes += chunk.byteLength;
+      if (bytes > limit) throw new RequestTooLargeError(message);
+      controller.enqueue(chunk);
+    }
+  }));
+  try {
+    return await new Response(bounded, { headers: { "Content-Type": request.headers.get("content-type") ?? "" } }).formData();
+  } catch {
+    if (bytes > limit) throw new RequestTooLargeError(message);
+    throw new Error("未能读取上传文件，请重新选择文件后重试。");
+  }
+}
+
 export function isJsonObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

@@ -20,7 +20,7 @@ test("Showcase shares the studio or original source across wall, detail, lightbo
   try {
     await page.goto("/showcase?group=Source+Fixture");
     const source = page.getByRole("group", { name: "图片来源" });
-    await expect(source.getByRole("button", { name: "AI 展馆图" })).toHaveAttribute("aria-pressed", "true");
+    await expect(source.getByRole("button", { name: "展馆图" })).toHaveAttribute("aria-pressed", "true");
     const wall = page.locator(".showcase-card img");
     await expect(wall).toHaveAttribute("src", /studio=thumbnail/);
     await expect.poll(() => wall.evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
@@ -38,7 +38,7 @@ test("Showcase shares the studio or original source across wall, detail, lightbo
     await expect(viewer.locator(".immersive-art img")).toHaveAttribute("src", /studio=png/);
     await viewer.getByRole("button", { name: "展馆设置", exact: true }).click();
     const mode = viewer.getByRole("combobox", { name: "播放模式" });
-    await expect(mode.locator("option")).toHaveText(["AI 展馆图", "录入原图 · 首图", "录入原图 · 全部"]);
+    await expect(mode.locator("option")).toHaveText(["展馆图", "录入原图 · 首图", "录入原图 · 全部"]);
     await expect(mode).toHaveValue("studio");
     await mode.selectOption("first");
     await expect(viewer.locator(".immersive-art img")).toHaveAttribute("src", front);
@@ -55,13 +55,26 @@ test("Showcase shares the studio or original source across wall, detail, lightbo
     await source.getByRole("button", { name: "录入原图" }).click();
     await expect(page.locator("iframe")).toHaveAttribute("srcdoc", /ui-card-1.webp/);
     await page.goto("/shares/" + id + "/export");
-    await source.getByRole("button", { name: "AI 展馆图" }).click();
-    await expect(source.getByRole("button", { name: "AI 展馆图" })).toHaveAttribute("aria-pressed", "true");
+    await source.getByRole("button", { name: "展馆图" }).click();
+    await expect(source.getByRole("button", { name: "展馆图" })).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator(".share-private-review")).toContainText("Source Fixture · Source test");
+    const consent = page.getByRole("checkbox", { name: "我确认本次公开以上私密卡及其展示图", exact: true });
+    await expect(consent).not.toBeChecked();
+    await expect(consent).toHaveAttribute("required", "");
+    await consent.check();
     await page.getByRole("button", { name: "生成分享包" }).click();
     await expect(page).toHaveURL(/success=drop/);
     const folder = new URL(page.url()).searchParams.get("path");
     const exported = JSON.parse(await readFile(path.join(folder,"assets","data.json"), "utf8"));
     expect(exported.cards[0].images[0]).toMatchObject({ width: 48, height: 64, sourceRotation: 0 });
+    // A studio file can disappear or fail to decode after the wall is rendered.
+    const unavailable = page.waitForResponse(response => response.url().includes("studio=thumbnail") && response.status() === 404);
+    await page.route("**/api/immersive?*studio=thumbnail*", route => route.fulfill({ status: 404 }));
+    await page.goto("/showcase?group=Source+Fixture");
+    await unavailable;
+    await expect(wall).toHaveAttribute("src", /thumbnails/);
+    await expect(wall).toHaveAttribute("data-fitted", "true");
+    await expect(wall).toHaveCSS("transform", "matrix(0, 1, -1, 0, 0, 0)");
   } finally {
     withUiDatabase(db => { db.prepare("DELETE FROM ShareCollection WHERE id=?").run(id); db.prepare("DELETE FROM Card WHERE id=?").run(id); });
     await rm(file, { force: true });

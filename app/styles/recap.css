@@ -1,8 +1,7 @@
 .recap-page, .recap-content, .recap-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .page.recap-page { padding-bottom: 48px; animation:none; }
 .recap-actions { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; }
-.recap-return { margin-left: auto; }
-.recap-page > .sr-only { margin: 0; }
+.recap-page > .page-heading { margin-bottom: 0; }
 .recap-panel { padding: var(--panel-space); box-shadow: var(--shadow-soft); background: var(--surface); border: 1px solid var(--line); border-radius: var(--panel-radius); }
 .recap-panel h2, .recap-panel p { margin: 0; }
 .recap-panel h2 { font-size: var(--text-lg); }

@@ -1,19 +1,25 @@
 export const currentReleaseNotes = {
-  date: "2026-12-26",
+  date: "2027-01-01",
   highlights: {
     zh: [
-      "录入时可单独选择生图方式和取景，支持对比模型效果，还可用正背面原照制作双面画册。",
-      "展墙可按品牌和平行版本搜索，单卡翻页、浏览和合影沿用筛选结果。",
-      "分组超过 48 个时，可按名称查找、翻页并定位到当前分组。",
-      "分享选卡按需加载，跨组选择、排序和展示文案可随本机草稿恢复。",
-      "精简访客顶栏，调整中英文排版、窄屏工具栏与暖纸档案主题的文字对比度。"
+      "选图后可直接决定保存时是否生图。调整样式、原照和取景集中在一处，编辑和补图都可先核对再提交。",
+      "在卡牌信息里手动标记「是否同背」。已有卡牌默认非同背，可筛选、导入和导出。",
+      "收藏首页切换筛选或排序立即更新。输入关键词稍停即可查看结果，按回车也能立即查询。",
+      "收藏、展示、统计移至顶栏右侧，切换时位置固定。减少重复查询和图片预加载，加快页面切换。各页共用标题与操作样式，备份和恢复优先显示。",
+      "分享前检查私密卡与展示图片，差异报告只留在本机。删除分享集需确认，旧窗口无法删除已更新的内容。",
+      "组合分析可在本机完成。选择联网分析时，先核对服务商，发送内容限于数量、占比、记录覆盖率与是否筛选。",
+      "导入中断后可继续未完成的行，支持下载 Excel 模板。批量录入支持总计 100 MB，防止重复识别，缺图草稿可恢复。",
+      "保护备份副本，统一校验数量、币种与估值来源。升级前建议完整备份并复检。"
     ],
     en: [
-      "Choose framing and generation per card, compare models, or make a double-sided album from the original photos.",
-      "Search Showcase by brand and parallel. Card navigation, Browse and group photos use the same filters.",
-      "Search and page through more than 48 groups, with the current group kept in view.",
-      "Share cards load on demand. Recover selections across sports, custom order and captions from a local draft.",
-      "A simpler guest header, better Chinese and English layouts, improved narrow toolbars and clearer text in Warm Archive."
+      "Choose whether to generate a studio image when saving. Review the source, style and framing together before submitting a new job.",
+      "Mark jersey number matches manually. Existing cards default to No jersey match. You can filter, import and export the flag.",
+      "Filters and sorting apply immediately. Pause while typing to see results or press Enter to search right away.",
+      "Collection, Showcase and Statistics stay together at the top right. Fewer repeat queries and image loads speed up navigation. Headings and actions are consistent, with Backup and Restore first.",
+      "Review private cards and photos before export. Comparison reports stay local. Deletion requires confirmation and rejects changes made in another window.",
+      "Analyze locally or review the AI destination before sending counts, percentages, record coverage and filter status.",
+      "Resume unfinished rows and download an Excel template. Upload up to 100 MB per batch, avoid duplicate recognition and recover drafts with missing photos.",
+      "Backup copies are protected from writes as a working library. Quantity, currency and valuation source checks are consistent. Back up and verify before upgrading."
     ]
   }
 };

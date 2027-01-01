@@ -1,4 +1,4 @@
-import { valuationSources } from "./valuation-sources.js";
+import { valuationSources, valuationSourceLabels } from "./valuation-sources.js";
 export { valuationSources };
 
 export const defaultHistoryCurrency = "CNY";
@@ -64,7 +64,10 @@ export function parseMoneyToMinor(value: string | number, currencyValue = defaul
   const digits = currencyMinorUnitDigits(currency);
   const raw = typeof value === "number" ? String(value) : value.trim();
   // Only a prefix may be currency notation. Validate grouping before removing it.
-  const numeric = raw.replace(/^[¥￥]\s*/, "");
+  if ((/^[¥￥]/.test(raw) && currency !== "CNY") || (/^[$＄]/.test(raw) && currency !== "USD")) {
+    throw new Error("金额符号与币种不一致，请核对人民币或美元。");
+  }
+  const numeric = raw.replace(/^[¥￥$＄]\s*/, "");
   if (!/^(?:0|[1-9]\d*|[1-9]\d{0,2}(?:,\d{3})+)(?:\.\d{1,2})?$/.test(numeric)) {
     throw new Error(`金额必须是非负数，${currency} 最多保留 ${digits} 位小数。请用小数点，逗号仅用于千位分组。`);
   }
@@ -107,10 +110,10 @@ export function assertExpenseContext(value: string): ExpenseContext {
 }
 
 export function assertValuationSource(value: string): ValuationSource {
-  if (!valuationSources.includes(value as ValuationSource)) {
-    throw new Error("估值来源必须选择个人估值、卡淘成交、eBay成交或 Others。");
-  }
-  return value as ValuationSource;
+  const normalized = value === "Personal estimate" ? "个人估计" : value === "Card Auction" ? "卡淘" : value;
+  const source = valuationSources.find(key => key === normalized || valuationSourceLabels[key] === normalized);
+  if (!source) throw new Error("估值来源必须选择个人估值、卡淘成交、eBay成交或 Others。");
+  return source;
 }
 
 export function assertHistoryDate(value: Date): Date {

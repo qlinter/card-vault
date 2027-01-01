@@ -19,7 +19,7 @@ test('financial records are managed on card details and image tools belong to th
   await expect(finance.locator('.financial-history-count')).toContainText('1');
   await finance.locator('.financial-history-details > summary').click();
   await expect(finance.locator('.financial-timeline-item')).toHaveCount(1);
-  await page.getByRole('link', { name: '待生成', exact: true }).click();
+  await page.getByRole('link', { name: '上传或生成', exact: true }).click();
   await expect(page).toHaveURL(/\/edit(?:\?[^#]*)?#studio-image$/);
   await expect(page.locator('#financial-history')).toHaveCount(0);
   const editor = page.locator('.entry-page > form');

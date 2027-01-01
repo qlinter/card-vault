@@ -1,7 +1,7 @@
 html[data-app-theme="midnight"] .vault-mark .vault-c { fill: #f4f6ff; }
 html[data-app-theme="midnight"] .vault-mark .vault-v { fill: #627eff; }
 
-/* Application palettes come from lib/app-themes.ts. Classic uses the shared homepage background and original colors. */
+/* Palettes change the canvas and accents. Navigation and controls share their geometry. */
 html[data-app-theme]:not([data-app-theme="classic"]) {
   color-scheme: var(--theme-color-scheme);
   --theme-primary-button: var(--accent);
@@ -16,25 +16,14 @@ html[data-app-theme]:not([data-app-theme="classic"]) body .site-bg {
   background-size: cover;
   background-position: center;
   background-repeat: no-repeat;
-  opacity: .42;
+  mask-image: none;
+  opacity: .1;
 }
-html[data-app-theme]:not([data-app-theme="classic"]) body:has(.home-page) .site-bg { opacity: .78; }
-html[data-app-theme]:not([data-app-theme="classic"]) body:has(.showcase-backdrop) .site-bg { opacity: .1; }
 html[data-app-theme]:not([data-app-theme="classic"]) .topbar {
-  background: rgba(var(--theme-surface-rgb), .88);
   border-color: var(--line);
   box-shadow: var(--shadow-soft);
 }
-html[data-app-theme]:not([data-app-theme="classic"]) .page > .title-row {
-  background: rgba(var(--theme-surface-rgb), .92);
-  border-color: var(--line);
-}
-html[data-app-theme]:not([data-app-theme="classic"]) .home-page :is(.panel, .card-item) {
-  background: rgba(var(--theme-surface-rgb), .96);
-  border-color: var(--line);
-  box-shadow: var(--shadow-soft);
-}
-html[data-app-theme]:not([data-app-theme="classic"]) :is(.nav-links a.active, .financial-history-filters button[aria-pressed="true"]) {
+html[data-app-theme]:not([data-app-theme="classic"]) .financial-history-filters button[aria-pressed="true"] {
   background: var(--accent);
   color: var(--theme-on-accent);
   border-color: var(--accent);
@@ -49,7 +38,7 @@ html[data-app-theme]:not([data-app-theme="classic"]) .share-wizard-step.active s
 .theme-option input { position: absolute; z-index: 1; top: .6rem; right: .6rem; width: var(--control-size-check); height: var(--control-size-check); margin: 0; accent-color: var(--teal); }
 .theme-preview { display: grid; place-items: center; aspect-ratio: 1.85; background-size: cover; background-position: center; }
 .theme-preview-window { display: grid; gap: 9px; width: 69%; padding: 12px; background: rgb(255 255 255 / .82); border: 1px solid rgb(255 255 255 / .45); border-radius: 6px; box-shadow: 0 7px 15px rgb(0 0 0 / .12); }
-.theme-preview-window > i { display: block; height: 5px; width: 45%; background: #d9531e; border-radius: 2px; }
+.theme-preview-window > i { display: block; height: 5px; width: 45%; background: #2c50d6; border-radius: 2px; }
 .theme-preview-window > span { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .theme-preview-window b { display: block; aspect-ratio: .8; border-radius: 3px; background: #e4e9ee; }
 .theme-preview-gallery > i { background: #24676a; }

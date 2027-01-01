@@ -1,9 +1,20 @@
+import { createHash } from "node:crypto";
 import sharp from "sharp";
 import type { getStudioAiSettings } from "./ai-settings.ts";
 import type { StudioStagePlan } from "./group-photo-stage-plan.ts";
 import { editStudioImage } from "./studio-provider.ts";
 
 type Settings = ReturnType<typeof getStudioAiSettings>;
+
+// Group lighting uses the global image service, with no reader or per-style overrides.
+export function groupPhotoService({apiKey, provider, imageModel, imageBase, source}: Settings) {
+  if (!apiKey) return null;
+  return {
+    label: provider === "minimax" ? "MiniMax" : "OpenAI",
+    revision: createHash("sha256").update(JSON.stringify([provider, imageModel, imageBase, source])).digest("hex")
+  };
+}
+
 export async function generateStudioStage(photo: Buffer, plan: StudioStagePlan, settings: Settings, signal: AbortSignal) {
   const width = Math.round(Math.min(1536,1024*plan.aspect)), height = Math.min(1024,Math.round(width/plan.aspect));
   const left = Math.floor((1536-width)/2), top = Math.floor((1024-height)/2);

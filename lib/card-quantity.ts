@@ -18,14 +18,21 @@ export function assertCollectionStatusQuantity(collectionStatus: string, quantit
   }
 }
 
+// Both transaction quantities and the derived holding are Prisma Int columns.
+export function storedQuantity(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0 || value > 2_147_483_647) {
+    throw new Error("数量超出可保存范围，请核对交易数量和累计持仓。");
+  }
+  return value;
+}
+
 export function parseInitialCardQuantity(value: string, collectionStatus: string): number {
   const fallback = defaultInitialQuantityForStatus(collectionStatus);
-  const quantity = Number(value.trim() || String(fallback));
-
-  if (!Number.isInteger(quantity) || quantity < 0) {
+  const text = value.trim() || String(fallback);
+  const quantity = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(quantity)) {
     throw new Error("初始数量必须是非负整数。");
   }
   assertCollectionStatusQuantity(collectionStatus, quantity);
-
-  return quantity;
+  return storedQuantity(quantity);
 }

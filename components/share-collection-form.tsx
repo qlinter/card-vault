@@ -1,5 +1,3 @@
-import { prefersStudioImages } from "@/lib/showcase-source-server";
-import { ShowcaseSourceSwitch } from "./showcase-source-switch";
 import type { ShareCatalog } from "@/lib/share-picker";
 import { ShareCollectionWizard } from "@/components/share-collection-wizard";
 import { normalizeShareTheme } from "@/lib/share-themes";
@@ -12,6 +10,7 @@ import type { PersistentFormAction } from "./persistent-form";
 type ShareCollectionFormProps = {
   action: PersistentFormAction;
   catalog: ShareCatalog;
+  studio: boolean;
   share?: EditableShare | null;
   error?: string;
 };
@@ -20,15 +19,13 @@ function value(input: string | null | undefined, fallback = ""): string {
   return input ?? fallback;
 }
 
-export async function ShareCollectionForm({ action, catalog, share, error }: ShareCollectionFormProps) {
-  const studio = await prefersStudioImages();
+export function ShareCollectionForm({ action, catalog, share, error, studio }: ShareCollectionFormProps) {
   const presentation = sanitizeSharePresentationCards(
     parseSharePresentation(share?.presentationConfig),
     share?.items.map((item) => item.cardId) ?? []
   );
 
   return (
-    <><ShowcaseSourceSwitch studio={studio} guest={false} />
     <ShareCollectionWizard
       action={action}
       editVersion={share ? shareEditVersion(share) : ""}
@@ -49,6 +46,6 @@ export async function ShareCollectionForm({ action, catalog, share, error }: Sha
         sections: share ? storedShareSections(share.sections, share.items) : []
       }}
       error={error}
-    /></>
+    />
   );
 }

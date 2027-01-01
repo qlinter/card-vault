@@ -38,12 +38,12 @@ async function checkHistoricalImages(window, userData) {
       fs.copyFileSync(path.join(data, "uploads", "native-fixture.png"), file, fs.constants.COPYFILE_EXCL);
       created.push(file);
     }
-    const url = new URL("/settings/data", window.url()).href;
+    const url = new URL("/settings/data#data-maintenance", window.url()).href;
     await window.goto(url, { waitUntil: "networkidle" });
     await window.getByRole("button", { name: "检查数据健康" }).click();
     await window.getByRole("button", { name: "完整检查图片" }).click();
     await window.getByText(/已检查图片解码/).waitFor();
-    await window.locator(".health-result summary").filter({ hasText: "AI 展馆图" }).click();
+    await window.locator(".health-result summary").filter({ hasText: "展馆图" }).click();
     await window.getByRole("link", { name: oldPreview, exact: true }).click();
     await window.getByRole("dialog").getByRole("img", { name: oldPreview }).evaluate(img => img.decode());
     await window.keyboard.press("Escape");

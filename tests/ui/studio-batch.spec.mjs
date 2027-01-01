@@ -104,6 +104,7 @@ test("review compares fronts and previews in place, keeps settings, skips and pr
     await writeFile(files[0],original);
     await writeFile(files[0]+".error","uncertain label");
     await page.goto("/settings?section=ai#ai-settings");
+    await page.locator(".cv-advanced-toggle").click();
     const model=page.getByLabel("图片模型",{exact:true});
     await model.fill("unsaved-edit");
     await page.getByRole("button",{name:"待确认 2"}).click();
@@ -156,7 +157,8 @@ test("review compares fronts and previews in place, keeps settings, skips and pr
     expect((await readFile(files[1])).equals(proposed)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(model).toHaveValue("unsaved-edit");
-    await expect(page.locator(".studio-recovery-counts")).toContainText("待确认 0");
+    await expect(page.locator(".studio-recovery-counts")).not.toContainText("待确认");
+    await expect(page.locator(".studio-recovery-counts")).toContainText("已就绪 2");
   } finally {
     await page.close();
     withUiDatabase(db=>ids.forEach(id=>db.prepare("DELETE FROM Card WHERE id=?").run(id)));

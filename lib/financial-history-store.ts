@@ -1,3 +1,4 @@
+import { storedQuantity } from "./card-quantity.ts";
 import { transactionDate } from "./financial-business-day.ts";
 import type { Prisma, PrismaClient } from "@prisma/client";
 import { assertFinancialVersion, financialConflictMessage } from "./record-version.ts";
@@ -61,7 +62,7 @@ export type UpdateValuationInput = Omit<CreateValuationInput, "cardId" | "proven
 
 function transactionQuantity(quantity = 1) {
   if (!Number.isInteger(quantity) || quantity <= 0) throw new Error("交易数量必须是正整数。");
-  return quantity;
+  return storedQuantity(quantity);
 }
 
 function paymentData(input: CreateTransactionInput | UpdateTransactionInput) {

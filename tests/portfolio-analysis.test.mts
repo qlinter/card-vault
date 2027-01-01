@@ -293,10 +293,11 @@ test("portfolio AI input remains bounded for high-cardinality collections", () =
   const prompt = portfolioAnalysisPrompt(snapshot);
 
   assert.equal(snapshot.allocation.byPlayer.length, 500);
-  assert.equal(input.allocation.byPlayer.length, 12);
-  assert.equal(input.allocation.byTeam.length, 12);
+  assert.equal("allocation" in input, false);
+  assert.equal("topPositions" in input, false);
+  assert.doesNotMatch(prompt, /Long player name|Long title|Team 499/);
   assert.equal(clientSnapshot.allocation.byPlayer.length, 12);
-  assert.ok(input.topPositions.every((item) => item.playerName.length <= 80 && item.cardTitle.length <= 100));
+  assert.ok(clientSnapshot.topPositions.every((item) => item.playerName.length <= 80 && item.cardTitle.length <= 100));
   assert.ok(prompt.length < JSON.stringify(snapshot).length);
   assert.ok(prompt.length < 60000);
 });
@@ -319,6 +320,9 @@ test("local portfolio fallback always produces a complete version 2 report", () 
   const analysis = buildFallbackPortfolioAnalysis(snapshot);
 
   assert.equal(analysis.analysisVersion, 2);
+  const english = buildFallbackPortfolioAnalysis(snapshot, true);
+  assert.doesNotMatch(JSON.stringify(english), /[\u3400-\u9fff]/u);
+  assert.equal(english.executiveSummary.overallScore, analysis.executiveSummary.overallScore);
   assert.match(analysis.executiveSummary.summary, /本地汇总数据/);
   assert.ok(Object.hasOwn(analysis.scorecard, "liquidity"));
   assert.ok(Object.hasOwn(analysis.sections, "dataQuality"));
@@ -381,8 +385,8 @@ test("portfolio scope records active filters and excludes sorting", () => {
 
   const instructions = portfolioScopeInstructions(scope).join("\n");
   assert.match(instructions, /筛选结果，不是完整收藏/);
-  assert.match(instructions, /运动类型=足球/);
-  assert.match(instructions, /不得提出“足球卡占比过高”/);
+  assert.doesNotMatch(instructions, /足球|运动类型=|签名卡=|持有/);
+  assert.match(instructions, /不得把用户主动设定的范围/);
   assert.match(instructions, /仅适用于当前筛选结果/);
 });
 

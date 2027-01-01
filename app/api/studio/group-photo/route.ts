@@ -1,16 +1,14 @@
 import sharp from "sharp";
+import { readBoundedFormData } from "@/lib/request-body";
 import { accountStatus } from "@/lib/account-server";
 import { getStudioAiSettings } from "@/lib/ai-settings";
-import { generateStudioStage } from "@/lib/group-photo-ai-server";
+import { generateStudioStage, groupPhotoService } from "@/lib/group-photo-ai-server";
 import { validStagePlan } from "@/lib/group-photo-stage-plan";
 
 const bad = () => Response.json({error:"input"}, {status:400});
 export async function POST(request: Request) {
   if (!(await accountStatus()).authenticated) return new Response(null,{status:403});
-  const settings = getStudioAiSettings();
-  if (!settings.apiKey) return Response.json({error:"key"},{status:400});
-  if (Number(request.headers.get("content-length")) > 710_000) return bad();
-  const form = await request.formData().catch(() => null);
+  const form = await readBoundedFormData(request, 710_000, "input").catch(() => null);
   if (!form) return bad();
   const files = form.getAll("image");
   if (form.get("action") !== "stage" || files.length !== 1) return bad();
@@ -24,6 +22,10 @@ export async function POST(request: Request) {
   let plan: unknown;
   try { plan = JSON.parse(String(form.get("layout"))); } catch { return bad(); }
   if (!validStagePlan(plan)) return bad();
+  const settings = getStudioAiSettings();
+  const service = groupPhotoService(settings);
+  if (!service) return Response.json({error:"key"},{status:400});
+  if (form.get("revision") !== service.revision) return Response.json({error:"changed"},{status:409});
   try {
     const png = await generateStudioStage(photo, plan, settings, request.signal);
     return new Response(new Uint8Array(png),{headers:{"Content-Type":"image/png","Cache-Control":"private, no-store"}});

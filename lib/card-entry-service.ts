@@ -10,6 +10,7 @@ import {
 import { prisma } from "@/lib/prisma";
 import { createInitialFinancialHistory } from "@/lib/card-entry-finance-service";
 import { readDraftImages, type DraftImage } from "./card-entry-draft-images.js";
+import { detachDraft, queueDrafts, photoAvailable } from "./card-entry-draft-recovery";
 import { draftImageContext } from "./card-entry-drafts";
 import { assertDraftVersion, cardIdForSubmission } from "./card-write-guards";
 
@@ -48,6 +49,7 @@ export async function createCardEntry(input: {
   if (queuedItem && (!queuedPaths.length || queuedPaths.length !== queuedItem.images.length)) {
     throw new Error("队列项目缺少预处理图片，请重试或重新导入。");
   }
+  if (!(await Promise.all(queuedPaths.map(photoAvailable))).every(Boolean)) throw new Error("草稿图片缺失，请先打开草稿并修复。");
   const totalImageCount = queuedPaths.length + files.length;
   if (totalImageCount < 1) throw new Error("至少上传 1 张图片。");
   if (totalImageCount > maxImagesPerCard) {
@@ -55,6 +57,7 @@ export async function createCardEntry(input: {
   }
 
   let imagePaths = await saveCardUploads(files);
+  const draftCopies: string[] = [];
   let completedDraftImages: DraftImage[] = [];
   try {
     const {card,studioPhotoId} = await prisma.$transaction(async (transaction) => {
@@ -108,6 +111,8 @@ export async function createCardEntry(input: {
         await transaction.cardEntryDraft.deleteMany({ where: { id: draftId } });
       }
       if (transactionQueueItem) {
+        const { drafts } = await queueDrafts(transaction, transactionQueueItem.id);
+        for (const other of drafts) await detachDraft(transaction, other, transactionQueueItem.images, draftCopies);
         await transaction.cardEntryQueueItem.delete({
           where: { id: transactionQueueItem.id }
         });
@@ -126,6 +131,7 @@ export async function createCardEntry(input: {
     await Promise.all(completedDraftImages.map(image => removeCardImageIfExists(image.path)));
     return { card, studioPhotoId, usedQueueItemId: queueItemId };
   } catch (error) {
+    await Promise.all(draftCopies.map(removeCardImageIfExists));
     // Another request can have committed while this request was preparing its images.
     const committed = await prisma.card.findUnique({ where: { id: cardId } });
     if (committed) return { card: committed, usedQueueItemId: queueItemId };

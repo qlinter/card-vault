@@ -8,7 +8,7 @@ const textFilters = [
   "sport", "team", "year", "brand", "productLine", "subsetName", "parallel", "cardNumber",
   "autoType", "patchType", "gradingCompany", "grade", "certNumber", "visibility", "collectionStatus"
 ] as const satisfies readonly (keyof Prisma.CardWhereInput)[];
-const flags = ["isRookie", "isSerialNumbered", "isAutograph", "isPatch"] as const;
+const flags = ["isRookie", "isSerialNumbered", "isJerseyMatch", "isAutograph", "isPatch"] as const;
 const searchFields = [
   "playerName", "cardTitle", "sport", "team", "year", "brand", "productLine", "subsetName",
   "parallel", "cardNumber", "serialNumber", "serialRange", "gradingCompany", "grade",

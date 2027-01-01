@@ -16,7 +16,7 @@ test("Home shows a sort prompt while keeping newest and financial ordering avail
   await expect(sort.locator("option:checked")).toHaveText("排序");
   await expect(sort.locator('option[value="newest"]')).toHaveText("最新录入");
   await sort.selectOption("costCnyAsc");
-  await page.locator('form[method="get"] button[type="submit"]').click();
+  await expect(page.locator('.home-filter-form button[type="submit"]')).toHaveCount(0);
   await expect(page).toHaveURL(/sort=costCnyAsc/);
   await expect(page.getByRole("combobox", { name: "排序", exact: true })).toHaveValue("costCnyAsc");
 });
@@ -56,7 +56,7 @@ test("entry types update attributes immediately within ordered sections", async 
     await expect(checkbox).not.toBeChecked();
   }
   await expect(form.locator(".form-section-heading h2")).toHaveText(["AI 识图录入", "卡牌信息"]);
-  await expect(page.locator(".entry-page > .title-row")).toHaveCount(0);
+  await expect(page.locator(".entry-page > .page-heading h1")).toHaveText("新增卡牌");
   const upload = await form.locator(".card-image-upload").boundingBox();
   const ai = await form.locator(".entry-ai-primary").boundingBox();
   expect(ai.y).toBeGreaterThanOrEqual(upload.y + upload.height - 1);
@@ -64,7 +64,7 @@ test("entry types update attributes immediately within ordered sections", async 
   expect(await position('[name="patchType"]')).toBeLessThan(await position(".card-attribute-options"));
   expect(await position(".card-attribute-options")).toBeLessThan(await position('[name="gradingCompany"]'));
   const options = await form.locator(".card-attribute-options input").evaluateAll(elements => elements.map(element => ({ name: element.name, y: element.getBoundingClientRect().top })));
-  expect(options.map(item => item.name)).toEqual(["isSerialNumbered", "isAutograph", "isPatch", "isRookie"]);
+  expect(options.map(item => item.name)).toEqual(["isSerialNumbered", "isJerseyMatch", "isAutograph", "isPatch", "isRookie"]);
   expect(Math.max(...options.map(item => item.y)) - Math.min(...options.map(item => item.y))).toBeLessThan(1);
   await expect(form.getByRole("button", { name: "保存并复制新增" })).toHaveCount(0);
   await expect(form.getByRole("button", { name: "保存并继续", exact: true })).toBeVisible();
@@ -75,7 +75,7 @@ test("entry types update attributes immediately within ordered sections", async 
 });
 
 test("AI suggestions and restored drafts visibly select matching attributes", async ({ page }) => {
-  await page.route("**/api/ai/recognize-card", route => route.fulfill({ json: { suggestion: { serialRange: "/25", autoType: "on-card", patchType: "logo patch" } } }));
+  await page.route("**/api/ai/recognize-card", route => route.fulfill({ json: { suggestion: { serialRange: "/25", isJerseyMatch: true, autoType: "on-card", patchType: "logo patch" } } }));
   await page.goto("/cards/new", { waitUntil: "networkidle" });
   await page.getByText("标签与描述（可选）", { exact: true }).click();
   const notes = page.locator('[name="notes"]');
@@ -84,6 +84,7 @@ test("AI suggestions and restored drafts visibly select matching attributes", as
   await page.getByLabel("识别图片", { exact: true }).setInputFiles({ name: "front.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64") });
   await page.getByRole("button", { name: "识别并填入", exact: true }).click();
   const numbered = page.locator('[name="isSerialNumbered"]');
+  await expect(page.locator('[name="isJerseyMatch"]')).not.toBeChecked();
   await expect(page.locator('[name="serialRange"]')).toHaveValue("/25");
   await expect(numbered).toBeChecked();
   await expect(page.locator('[name="isAutograph"]')).toBeChecked();
@@ -103,6 +104,7 @@ test("AI suggestions and restored drafts visibly select matching attributes", as
 test("changing recognition images clears previous inferred attributes", async ({ page }) => {
   await page.goto("/cards/new", { waitUntil: "networkidle" });
   await page.getByText("版本与卡牌属性（可选）", { exact: true }).click();
+  await page.getByLabel("是否同背").check();
   for (const [name, value] of [["serialRange", "/25"], ["autoType", "on-card"], ["patchType", "logo patch"]]) {
     await page.locator(`[name="${name}"]`).fill(value);
   }
@@ -115,6 +117,7 @@ test("changing recognition images clears previous inferred attributes", async ({
   for (const name of ["serialRange", "autoType", "patchType"]) await expect(page.locator(`[name="${name}"]`)).toHaveValue("");
   expect((await clearedDraftSaved).ok()).toBeTruthy();
   await page.reload({ waitUntil: "networkidle" });
+  await expect(page.getByLabel("是否同背")).toBeChecked();
   for (const name of ["isSerialNumbered", "isAutograph", "isPatch"]) await expect(page.locator(`[name="${name}"]`)).not.toBeChecked();
 });
 

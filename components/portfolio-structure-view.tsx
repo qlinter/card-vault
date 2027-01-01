@@ -16,7 +16,7 @@ const dimensions: [StructureField, keyof PortfolioAllocation, string][] = [
   ["brand", "byBrand", "品牌"], ["year", "byYear", "年份"], ["productLine", "byProductLine", "产品线"],
   ["gradingCompany", "byGradingCompany", "评级机构"], ["collectionStatus", "byStatus", "收藏状态"]
 ];
-const attributeLabels = { isRookie: "新秀卡", isAutograph: "签名卡", isPatch: "Patch", isSerialNumbered: "限量卡" };
+const attributeLabels = { isRookie: "新秀卡", isAutograph: "签名卡", isPatch: "Patch", isSerialNumbered: "限量卡", isJerseyMatch: "同背" };
 type StructureRow = { name: string; count: number; quantity: number; value: number; valuedCount: number; soldCount: number; href: string | null; soldHref: string | null };
 
 function StructureTable({ rows, label, currency, totalValue, continuation = false }: {

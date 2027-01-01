@@ -1,3 +1,5 @@
+import { detachDraft, queueDrafts } from "./card-entry-draft-recovery";
+import { removeCardImageIfExists } from "./card-media-service";
 import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -6,14 +8,14 @@ import type { CardEntryQueueImage, Prisma } from "@prisma/client";
 import {
   cardEntryQueueSide,
   groupCardEntryBatchFiles,
-  maxCardEntryBatchBytes,
-  maxCardEntryBatchImages,
   maxCardEntryQueueItemsShown,
   normalizeCardEntryBatchLabel,
   normalizeCardEntryQueuePairingMode,
   type CardEntryQueueItemSummary
 } from "@/lib/card-entry-queue-domain";
 import { errorMessage } from "@/lib/feedback-messages";
+import { batchImageSelectionError } from "./card-image-limits.js";
+import { RequestTooLargeError } from "./request-body";
 import { prepareImageUpload } from "@/lib/image-upload";
 import { prisma } from "@/lib/prisma";
 import { getEntryQueueDir, getUploadsDir } from "@/lib/storage-paths";
@@ -184,13 +186,8 @@ export async function createCardEntryImageBatch(input: {
 }) {
   const files = input.files.filter((file) => file.size > 0);
   if (files.length < 1) throw new Error("请至少选择 1 张图片。");
-  if (files.length > maxCardEntryBatchImages) {
-    throw new Error(`单次最多导入 ${maxCardEntryBatchImages} 张图片。`);
-  }
-  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
-  if (totalBytes > maxCardEntryBatchBytes) {
-    throw new Error("单次导入图片总大小不能超过 100MB。");
-  }
+  const error = batchImageSelectionError(files);
+  if (error) throw new RequestTooLargeError(error);
 
   const pairingMode = normalizeCardEntryQueuePairingMode(input.pairingMode);
   const groups = groupCardEntryBatchFiles(files, pairingMode);
@@ -273,28 +270,33 @@ export async function swapCardEntryQueueItemImages(id: string) {
   ]);
 }
 
-export async function deleteCardEntryQueueItem(id: string) {
-  const item = await prisma.cardEntryQueueItem.findUnique({
-    where: { id },
-    include: { images: true }
-  });
-  if (!item) return;
+export async function reviewQueueRemoval(id: string) {
+  const { count, version } = await queueDrafts(prisma, id);
+  return { count, version };
+}
 
-  await prisma.$transaction(async (transaction) => {
-    await transaction.cardEntryQueueItem.delete({ where: { id } });
-    const remaining = await transaction.cardEntryQueueItem.count({
-      where: { batchId: item.batchId }
+export async function deleteCardEntryQueueItem(id: string, expected?: string | null) {
+  const copies: string[] = [];
+  const images = await prisma.$transaction(async tx => {
+    const item = await tx.cardEntryQueueItem.findUnique({
+      where: { id }, include: { images: { orderBy: { sortOrder: "asc" } }, recognition: true }
     });
-    if (remaining === 0) {
-      await transaction.cardEntryBatch.delete({ where: { id: item.batchId } });
-    }
+    if (!item) return [];
+    if (item.status === "processing" || item.recognition?.status === "recognizing") throw new Error("该项目正在处理中，请稍后再试。");
+    const { drafts, count, version } = await queueDrafts(tx, id);
+    if ((count || expected) && expected !== version) throw new Error("关联草稿已变化，请重新确认移除。");
+    for (const draft of drafts) await detachDraft(tx, draft, item.images, copies);
+    await tx.cardEntryQueueItem.delete({ where: { id } });
+    const remaining = await tx.cardEntryQueueItem.count({ where: { batchId: item.batchId } });
+    if (!remaining) await tx.cardEntryBatch.delete({ where: { id: item.batchId } });
+    return item.images;
+  }, { timeout: 15_000 }).catch(async error => {
+    await Promise.all(copies.map(removeCardImageIfExists));
+    throw error;
   });
-  await Promise.all(
-    item.images.flatMap((image) => [
-      removeManagedFile(entryQueueDir, image.sourcePath),
-      removeManagedFile(uploadsDir, image.processedPath)
-    ])
-  );
+  await Promise.all(images.flatMap(image => [
+    removeManagedFile(entryQueueDir, image.sourcePath), removeManagedFile(uploadsDir, image.processedPath)
+  ]));
 }
 
 function summarizeQueueItem(item: QueueItemWithRelations): CardEntryQueueItemSummary {

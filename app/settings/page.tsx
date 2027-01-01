@@ -1,6 +1,6 @@
 import { DataSettings } from "@/components/settings-disclosure";
 import { DataWorkspace } from "@/components/data-workspace";
-import { UiText } from "@/components/ui-text";
+import { PageHeading } from "@/components/page-heading";
 import { AiSettings } from "@/components/ai-settings";
 import { SettingsHelp } from "@/components/settings-help";
 import packageInfo from "@/package.json";
@@ -24,7 +24,7 @@ export default async function SettingsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="page settings-page settings-surface">
-      <h1 className="sr-only"><UiText text="设置" /></h1>
+      <PageHeading title="设置" />
 
       <div className="settings-groups">
         <AccountSettings username={account.username || ""} initialGuestEnabled={account.guestEnabled === true} publicCardCount={publicCardCount} />

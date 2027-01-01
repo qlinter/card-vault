@@ -5,6 +5,7 @@ import { UiText, UiElement } from "@/components/ui-text";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
 import { showcasePhotos } from "@/lib/studio-images";
 import { ShowcaseSourceSwitch } from "@/components/showcase-source-switch";
+import { PageHeading, PageBack } from "@/components/page-heading";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { mapCardAssets } from "@/lib/card-batches";
@@ -55,17 +56,12 @@ export default async function PreviewSharePage({ params }: PreviewSharePageProps
 
   return (
     <div className="page share-unified-preview-page">
-      <div className="title-row">
-        <div>
-          <h1 className="h1">{share.title}</h1>
-        </div>
-        <div className="title-actions">
-          <ShowcaseSourceSwitch studio={studio} guest={false} />
-          <Link className="btn btn-secondary" href="/shares"><UiText text={"返回分享"} /></Link>
-          <Link className="btn btn-secondary" href={`/shares/${share.id}/edit`}><UiText text={"编辑"} /></Link>
-          <Link className="btn btn-secondary" href={`/shares/${share.id}/export`}><UiText text={"导出"} /></Link>
-        </div>
-      </div>
+      <PageHeading title={<>{share.title}</>} actions={<>
+        <PageBack href="/shares" label="返回分享集" />
+        <ShowcaseSourceSwitch studio={studio} guest={false} />
+        <Link className="btn btn-secondary" href={`/shares/${share.id}/edit`}><UiText text="编辑" /></Link>
+        <Link className="btn btn-secondary" href={`/shares/${share.id}/export`}><UiText text="导出" /></Link>
+      </>} />
       <div className="share-preview-frame-shell">
         <UiElement as="iframe" title="Gallery preview" uiMessages={{"title": {text:"{0} 展馆预览",values:[share.title],translateValues:[]}}}  srcDoc={renderPreviewDocument(data)} sandbox={sharePreviewSandboxPolicy} />
       </div>

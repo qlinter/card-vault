@@ -104,7 +104,6 @@
 .gallery-setting-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 22px; }
 .gallery-setting-field, .gallery-setting-fields label { display: grid; gap: 6px; min-width: 0; }
 .immersive-viewer .gallery-setting-field select, .immersive-viewer .gallery-setting-fields :is(select, input[type=number]) { width: 100%; min-width: 0; height: var(--control-height); min-height: var(--control-height); padding: 8px 4px 8px 0; border: 0; border-bottom: 1px solid var(--gallery-line-strong); border-radius: 0; color: var(--gallery-ink); appearance: auto; background: transparent; font-family: var(--font-ui); font-size: var(--text-base); line-height: 1.5; letter-spacing: .03em; transition: border-color 180ms ease; }
-.immersive-settings { --font-ui: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif; }
 
 .immersive-settings option { font-family: var(--font-ui); }
 .immersive-settings select:hover, .immersive-settings input[type=number]:hover { border-bottom-color: var(--gallery-accent); }

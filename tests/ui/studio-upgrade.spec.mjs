@@ -27,22 +27,15 @@ for (const en of [false,true]) {
       await form.locator("input[name=images]").setInputFiles([sample,fixture("sample-classic")]);
       const entry=form.locator(".cv-entry");
       await expect(entry).toBeVisible();
-      await expect(entry.getByRole("status")).toHaveCount(0);
-      await expect(entry.locator(".cv-entry-note")).toHaveCount(0);
-      await expect(entry.locator("option[value=generate]")).toBeDisabled();
-      await expect(entry.locator(".cv-album-note")).toContainText(en?"Save and View":"保存并查看");
-      const guide=entry.locator(".cv-entry-guide");
-      await expect(guide).toBeHidden();
+      const generate=entry.getByRole("checkbox");
+      await expect(generate).toBeDisabled();
+      await expect(generate).not.toBeChecked();
+      await expect(entry.getByRole("status")).toContainText(en?"Settings → AI":"设置 → AI");
+      await expect(entry.locator("select, .cv-frame")).toHaveCount(0);
       await snap(entry,"entry-compact-"+suffix);
-      await entry.locator(".cv-explain").click();
-      await expect(guide).toBeVisible();
-      await expect(guide.locator("dt")).toHaveCount(5);
-      await expect(guide).toContainText(en?"0° keeps the original":"0° 保持原方向");
-      await expect(guide).toContainText(en?"Settings → AI":"设置 → AI");
-      await snap(entry,"entry-help-"+suffix);
-      await entry.locator(".cv-explain").click();
-      await expect(guide).toBeHidden();
-      await entry.getByRole("button",{name:en?"Frame & rotate":"取景与方向"}).click();
+      const adjust=entry.getByRole("button",{name:en?"Style & framing":"样式与取景"});
+      await adjust.click();
+      await expect(entry).toContainText(en?"0° keeps the original":"0° 保持原方向");
       await entry.locator(".cv-photo-picker button").nth(1).click();
       await expect(entry.locator(".cv-entry-detail p")).toHaveCount(0);
       await entry.getByRole("button",{name:"0°",exact:true}).click();
@@ -53,20 +46,20 @@ for (const en of [false,true]) {
       expect(await state()).toMatchObject({source:"new:1",frame:{rotation:0,points:[.02,.02,1,0,1,1,0,1]}});
       await expect(form.locator("[name=frontChoice]")).toHaveValue("new:0");
       await expect(form.locator("[name=newImageRotations]")).toHaveValue("[0,0]");
-      await entry.locator("select").nth(1).selectOption("match");
+      await entry.locator("select").selectOption("match");
       await snap(entry,"entry-"+suffix);
       await size(page,320);
       await noOverflow(entry);
       await snap(entry,"entry-narrow-"+suffix);
-      await entry.locator("select").first().selectOption("skip");
+      await entry.getByRole("button",{name:en?"Done":"完成调整",exact:true}).click();
       await expect(entry.locator(".cv-frame")).toHaveCount(0);
-      await expect(entry.getByRole("status")).toHaveCount(0);
+      expect((await state()).mode).toBe("skip");
       await expect.poll(()=>withUiDatabase(db=>db.prepare("SELECT id FROM CardEntryDraft WHERE valuesJson LIKE '%\"mode\":\"skip\"%'").get()?.id)).toBeTruthy();
       draft=withUiDatabase(db=>db.prepare("SELECT id FROM CardEntryDraft WHERE valuesJson LIKE '%\"mode\":\"skip\"%'").get().id);
       await page.goto("/cards/new?draft="+draft,{waitUntil:"networkidle"});
-      await expect(entry.locator("select").first()).toHaveValue("skip");
+      await expect(generate).not.toBeChecked();
       expect(await state()).toMatchObject({mode:"skip",source:"new:1",style:"match",frame:{rotation:0}});
-      await entry.locator("select").first().selectOption("follow");
+      await adjust.click();
       await form.locator("input[name=images]").setInputFiles([sample,fixture("sample-classic")]);
       expect((await state()).frame).toBeUndefined();
       expect((await state()).source).toBeUndefined();
@@ -165,12 +158,18 @@ test("discarding a proposed replacement preserves its framing and exposes a sing
   await page.mouse.down();
   await page.mouse.move(frame.x+.93*frame.width,frame.y+.12*frame.height,{steps:6});
   await page.mouse.up();
-  await panel.getByRole("button",{name:"按本次取景生成"}).click();
+  await panel.getByRole("button",{name:"确认生成"}).click();
   await expect.poll(()=>commands.length).toBe(2);
   expect(commands[1]).toMatchObject({style:"match",frame:{rotation:90}});
   expect(commands[1].frame.points[0]).toBeCloseTo(.12,1);
   expect(commands[1].frame.points[1]).toBeCloseTo(.07,1);
-  await expect(panel.getByRole("button",{name:"取景与样式"})).toBeEnabled();
+  const generate=panel.getByRole("button",{name:"生成展馆图"});
+  await expect(generate).toBeEnabled();
+  await generate.click();
+  await expect(panel.getByRole("button",{name:"确认生成"})).toBeEnabled();
+  await panel.getByRole("button",{name:"取消",exact:true}).click();
+  await expect(generate).toBeVisible();
+  expect(commands).toHaveLength(2);
   await page.unrouteAll({behavior:"wait"});
 });
 
@@ -327,7 +326,7 @@ test("front and back must both be confirmed for a local JPG and for share previe
     expect(Math.max(meta.width,meta.height)).toBe(3200);
     await dialog.getByText("关闭").click();
     await page.goto("/shares/ui-share-1/edit",{waitUntil:"networkidle"});
-    await page.locator(".share-wizard-actions").getByText("下一步").click();
+    await page.getByRole("button", { name: "下一步", exact: true }).click();
     await page.locator(".share-custom-tools summary").click();
     await page.locator(".share-editor-v2-tab").filter({hasText:"单卡展示"}).click();
     await page.locator(".share-item-edit-card").first().getByText("双面画册").click();
@@ -339,7 +338,7 @@ test("front and back must both be confirmed for a local JPG and for share previe
     await page.getByText("恢复默认图片").click();
     await expect(page.locator("[name=albumsJson]")).toHaveValue("[]");
   } finally {
-    await page.goto("about:blank");
+    if (!page.isClosed()) await page.goto("about:blank").catch(() => {});
     withUiDatabase(db=>db.prepare("DELETE FROM CardImage WHERE id='cv-back'").run());
   }
 });
@@ -357,31 +356,31 @@ test("entry mode and style stay independent without redundant generation message
       const form=page.locator("[data-card-entry-form=true]");
       await form.locator("input[name=images]").setInputFiles([sample,fixture("sample-classic")]);
       const entry=form.locator(".cv-entry");
-      const mode=entry.getByLabel("保存后的处理");
+      const mode=entry.getByRole("checkbox",{name:"保存后生成展馆图"});
       const style=entry.getByLabel("本次样式");
       const choice=async()=>JSON.parse(await entry.locator("[name=studioEntry]").inputValue());
-      await expect(mode).toHaveValue("follow");
-      await expect(style.locator("option:checked")).toContainText("私藏档案");
-      await expect(entry.getByRole("status")).toHaveCount(0);
-      await mode.selectOption("skip");
+      await expect(mode).toBeChecked({checked:automatic});
+      expect(await choice()).toEqual({mode:automatic?"follow":"skip"});
+      await expect(entry.getByRole("status")).toContainText(automatic ? "OpenAI" : "仅保存档案");
+      await mode.uncheck();
       expect(await choice()).toEqual({mode:"skip"});
-      await expect(entry.getByRole("status")).toHaveCount(0);
-      await mode.selectOption("generate");
+      await mode.check();
+      await entry.getByRole("button",{name:"样式与取景"}).click();
+      await expect(style.locator("option:checked")).toContainText("私藏档案");
       await style.selectOption("classic");
-      await entry.getByRole("button",{name:"取景与方向"}).click();
       await entry.locator(".cv-photo-picker button").last().click();
       expect(await choice()).toEqual({mode:"generate",source:"new:1",style:"classic"});
-      await expect(entry.getByRole("status")).toHaveCount(0);
-      await expect(entry.locator(".cv-entry-detail p")).toHaveCount(0);
-      await expect(entry).not.toContainText(/全局自动生成已|本次保存后生成|本次不生图|所选区域将发送/);
+      await expect(entry.getByRole("status")).toContainText("可能收费");
       await style.selectOption("match");
-      await expect(entry.getByRole("status")).toHaveText("缺少密钥，仅存档");
-      await expect(mode.locator("option[value=generate]")).toBeDisabled();
+      await expect(entry.getByRole("status")).toContainText("本次仅保存档案");
+      await expect(mode).toBeDisabled();
+      await expect(mode).not.toBeChecked();
+      expect((await choice()).mode).toBe("skip");
       await style.selectOption("");
-      await mode.selectOption("follow");
+      await expect(mode).toBeChecked();
+      await entry.getByRole("button",{name:"恢复默认样式和首图"}).click();
       await expect(style.locator("option:checked")).toContainText("私藏档案");
-      expect(await choice()).toEqual({mode:"follow",source:"new:1"});
-      await expect(entry.getByRole("status")).toHaveCount(0);
+      expect(await choice()).toEqual({mode:"generate"});
       await page.goto("about:blank");
     }
   } finally {
@@ -452,5 +451,70 @@ test("empty archives direct both languages to photo upload without a studio requ
   } finally {
     await page.goto("about:blank");
     withUiDatabase(db=>db.prepare("DELETE FROM Card WHERE id='cv-no-photos'").run());
+  }
+});
+
+for (const en of [false,true]) test("photo labels, controls and long filenames stay aligned "+(en?"en":"zh"), async ({page,context,baseURL})=>{
+  if(en) await context.addCookies([{name:"card_vault_ui_locale",value:"en",url:baseURL}]);
+  await page.route("**/api/card-entry/drafts**",route=>route.abort());
+  await page.goto("/cards/new",{waitUntil:"networkidle"});
+  const picker=page.locator(".card-image-upload input[name=images]");
+  const portrait=await sharp(sample).png().toBuffer();
+  const wide=await sharp(sample).rotate(90).png().toBuffer();
+  await picker.setInputFiles([
+    {name:"a.png",mimeType:"image/png",buffer:portrait},
+    {name:"收藏-card-back-".repeat(10)+".png",mimeType:"image/png",buffer:wide}
+  ]);
+  await page.locator(".cv-entry-head button").click();
+  await page.locator(".cv-photo-picker button").last().click();
+  const tiles=page.locator(".card-image-edit-item");
+  await expect(tiles).toHaveCount(2);
+  for(const width of [1440,1024,768,390,320]) {
+    await size(page,width);
+    for(const css of [".card-image-upload",".card-image-editor",".cv-entry",".cv-entry-detail",".cv-directions"]) {
+      await noOverflow(page.locator(css).first());
+    }
+    const rows=await tiles.evaluateAll(nodes=>nodes.map(tile=>{
+      const b=tile.getBoundingClientRect();
+      return [".card-image-preview-frame",".card-front-choice",".card-image-rotation-actions","figcaption"].map(css=>{
+        const box=tile.querySelector(css).getBoundingClientRect();
+        return {offset:box.x+box.width/2-b.x-b.width/2,y:box.y+box.height/2};
+      });
+    }));
+    for(let i=0;i<4;i++){
+      expect(Math.abs(rows[0][i].offset)).toBeLessThan(1);
+      expect(Math.abs(rows[1][i].offset)).toBeLessThan(1);
+      expect(Math.abs(rows[0][i].y-rows[1][i].y)).toBeLessThan(1);
+    }
+    if(width===320)await snap(page.locator(".card-image-editor"),"align-"+(en?"en":"zh"));
+  }
+});
+
+test("saving a changed cover offers the same generation choice, with no paid request on preview",async({page})=>{
+  const config=new URL("../.ui-test-runtime/ai-fixture.json",import.meta.url);
+  const writes=[];
+  page.on("request",req=>{ if(req.method()==="POST" && req.url().includes("/api/studio")) writes.push(req.url()); });
+  try {
+    await writeFile(config,JSON.stringify({openai:{apiKey:"ui-fixture-only"},studio:{style:"classic",automatic:true}}));
+    await page.goto(editor,{waitUntil:"networkidle"});
+    const turn=page.locator(".card-image-rotation-actions").first().locator("button");
+    const entry=page.locator(".cv-entry");
+    await expect(entry).toHaveCount(0);
+    await turn.last().click();
+    await expect(entry.getByRole("checkbox")).toBeChecked();
+    await expect(entry.getByRole("status")).toContainText("OpenAI");
+    await entry.getByRole("button",{name:"样式与取景"}).click();
+    await entry.getByRole("button",{name:"0°",exact:true}).click();
+    const choice=async()=>JSON.parse(await entry.locator("[name=studioEntry]").inputValue());
+    expect(await choice()).toEqual({mode:"follow",frame:{rotation:0}});
+    await entry.getByRole("checkbox").uncheck();
+    expect((await choice()).mode).toBe("skip");
+    await turn.first().click();
+    await expect(entry).toHaveCount(0);
+    await turn.last().click();
+    await expect(entry.getByRole("checkbox")).not.toBeChecked();
+    expect(writes).toEqual([]);
+  }finally{
+    await writeFile(config,"{}");
   }
 });

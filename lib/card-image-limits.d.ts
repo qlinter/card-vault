@@ -1,3 +1,10 @@
+export const maxRecognitionImageBytes: number;
+export const maxRecognitionImages: number;
+export const maxRecognitionRequestBytes: number;
+export const maxCardEntryBatchImages: number;
+export const maxCardEntryBatchBytes: number;
+export const maxBatchRequestBytes: number;
+export function batchImageSelectionError(files: ReadonlyArray<{ size: number }>): string;
 export const maxImagesPerCard: number;
 export const maxStoredImageBytes: number;
 export const maxCardImageRequestBytes: number;

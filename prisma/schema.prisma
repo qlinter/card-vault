@@ -20,6 +20,7 @@ model Card {
   parallel          String?
   cardNumber        String?
   isSerialNumbered  Boolean               @default(false)
+  isJerseyMatch     Boolean               @default(false)
   serialNumber      String?
   serialRange       String?
   isRookie          Boolean               @default(false)

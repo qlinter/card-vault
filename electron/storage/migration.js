@@ -2,7 +2,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { validateDatabase } = require("../../scripts/database-schema");
 const { copyDataFilesForBackup, createDatabaseSnapshot } = require("./database-snapshot");
-const { hasExistingStorageData, directoryHasEntries, isSubPath, pathsEqual, resolveSelectedDataDir } = require("./file-utils");
+const { overlaps } = require("./directory-guards");
+const { hasExistingStorageData, directoryHasEntries, pathsEqual, resolveSelectedDataDir } = require("./file-utils");
 const { mapProgress, reportProgress } = require("./progress");
 
 function createMigrationService({ config, inspectDataFolder, ensureDataLayout }) {
@@ -14,7 +15,7 @@ function createMigrationService({ config, inspectDataFolder, ensureDataLayout })
     const sourceDbPath = config.getDbPath();
     ensureDataLayout(sourceDataDir);
     if (pathsEqual(sourceDataDir, targetDir)) { reportProgress(onProgress, 100, "所选路径与当前存储路径相同。"); return { changed: false, currentPath: sourceDataDir }; }
-    if (isSubPath(sourceDataDir, targetDir) || isSubPath(targetDir, sourceDataDir)) throw new Error("新路径和当前存储路径不能互相包含，请选择其他文件夹。");
+    if (overlaps(sourceDataDir, targetDir)) throw new Error("新路径和当前存储路径不能互相包含，请选择其他文件夹。");
     if (hasExistingStorageData(targetDir)) {
       validateDatabase(path.join(targetDir, "dev.db"));
       const health = inspectDataFolder(targetDir, mapProgress(onProgress, 15, 85));

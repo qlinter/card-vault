@@ -14,6 +14,7 @@ export const emptyCardFormValues = {
   serialNumber: "",
   serialRange: "",
   isSerialNumbered: false,
+  isJerseyMatch: false,
   gradingCompany: "",
   grade: "",
   certNumber: "",

@@ -590,7 +590,7 @@ async function main() {
     const oneOfOnePage = await fetchPage(baseUrl, "/?isOneOfOne=true");
     if (
       !oneOfOnePage.includes(`href="/cards/${cardId}?returnTo=%2F%3FisOneOfOne%3Dtrue"`) ||
-      !oneOfOnePage.includes('<select name="isOneOfOne"><option value="">1/1</option><option value="true" selected="">是</option>')
+      !/<select [^>]*name="isOneOfOne"[^>]*>(?:(?!<\/select>)[^])*?<option value="true" selected="">1\/1 · 是<\/option>/.test(oneOfOnePage.replace(/<!--.*?-->/g, ""))
     ) {
       throw new Error("Home 1/1 filter did not preserve the selected state or matching card.");
     }

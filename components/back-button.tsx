@@ -1,39 +1,26 @@
 "use client";
 
-import { UiText } from "@/components/ui-text";
 import type { MouseEvent } from "react";
-import { NAVIGATION_STATE_KEY, NAVIGATION_TRAIL_KEY, previousNavigation, type NavigationTrail } from "@/lib/navigation-history";
+import { previousNavigation } from "@/lib/navigation-history";
+import { currentNavigationTrail } from "./navigation-history";
+import { BackIcon } from "./page-heading";
+import { UiText } from "./ui-text";
 
-type BackButtonProps = {
-  href: string;
-  className?: string;
-};
-
-export function BackButton({ href, className = "btn btn-secondary" }: BackButtonProps) {
+export function BackButton({ returnTo, className = "btn btn-secondary" }: { returnTo?: string; className?: string }) {
   function handleClick(event: MouseEvent<HTMLAnchorElement>) {
-    const opensCurrentPage =
-      event.button === 0 &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey &&
-      !event.shiftKey;
-
-    if (!event.defaultPrevented && opensCurrentPage && window.history.length > 1) {
-      event.preventDefault();
-      try {
-        const trail = JSON.parse(sessionStorage.getItem(NAVIGATION_TRAIL_KEY) ?? "null") as NavigationTrail | null;
-        if (trail && trail.visits?.[trail.current]?.key === window.history.state?.[NAVIGATION_STATE_KEY]) {
-          const previous = previousNavigation(trail, window.location.href, window.location.origin);
-          if (previous) { window.history.go(previous.delta); return; }
-        }
-      } catch { /* Use the explicit return context if browser storage is unavailable. */ }
-      // The app intentionally sends no referrer. Without a readable trail,
-      // the explicit return context is the reliable way to avoid editing pages.
-      window.location.assign(href);
-    }
+    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey ||
+        event.metaKey || event.shiftKey || window.history.length < 2) return;
+    const trail = currentNavigationTrail();
+    if (!trail) return;
+    const previous = previousNavigation(trail, location.href, location.origin, returnTo);
+    // A normal link remains usable when history is missing or refers to a
+    // different scope. Traversal restores loaded rows, selection and scroll.
+    if (!previous) return;
+    event.preventDefault();
+    window.history.go(previous.delta);
   }
 
   return (
-    <a href={href} className={className} onClick={handleClick}><UiText text={"返回上一页"} /></a>
+    <a href={returnTo ?? "/"} className={className} onClick={handleClick}><BackIcon /><UiText text={"返回上一页"} /></a>
   );
 }

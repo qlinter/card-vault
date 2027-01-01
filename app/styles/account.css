@@ -27,8 +27,9 @@
   .guest-topbar .header-utilities { gap: .25rem; }
   .guest-topbar .btn { padding-inline: .35rem; }
 }
-@media (max-width: 350px) {
-  .guest-topbar .brand { font-size: var(--text-base); gap: .35rem; }
+@media (max-width: 370px) {
+  .guest-topbar .brand { font-size: var(--text-sm); letter-spacing: 0; gap: .3rem; }
+  .guest-topbar .btn { padding-inline: .25rem; }
 }
 .account-recovery { display: grid; gap: .8rem; }
 .account-recovery h2 { font-size: var(--text-lg); margin: 0; }

@@ -2,10 +2,9 @@ import type { ImportDifferences } from "./import-job-state";
 import { transactionDate } from "./financial-business-day";
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
-import ExcelJS from "exceljs";
 import type { Card, Prisma } from "@prisma/client";
 import { prisma } from "./prisma";
-import { parseCsv, validateTable, validateXlsxArchive } from "./tabular-data.js";
+import { validateTable } from "./tabular-data.js";
 import { importFields, type ImportMapping } from "./data-center-fields";
 import { buildCardData, normalizeCardFormValues } from "./card-entry-domain";
 import { createInitialFinancialHistory } from "./card-entry-finance-service";
@@ -21,6 +20,11 @@ import { OperationError, operationMessages } from "./operation-errors";
 const evidenceInclude = { transactions: { orderBy: { id: "asc" } }, expenses: { orderBy: { id: "asc" } }, valuations: { orderBy: { id: "asc" } }, images: { orderBy: { id: "asc" } }, shareItems: { orderBy: { id: "asc" } } } as const;
 const json = (value: unknown) => JSON.stringify(value, (_key, item) => typeof item === "bigint" ? item.toString() : item);
 const fingerprint = (value: unknown) => createHash("sha256").update(json(value)).digest("hex");
+// Existing previews and undo records predate the manual jersey-match flag.
+// The default is unchanged evidence. A manual match must invalidate a stale undo.
+function cardFingerprint(card: Card) {
+  return fingerprint(card.isJerseyMatch ? card : { ...card, isJerseyMatch: undefined });
+}
 type Input = {
   values: Record<string, string | boolean>;
   amounts?: Record<string, string>;
@@ -32,8 +36,8 @@ type Input = {
   validationError?: string;
 };
 const importPolicies = ["skip", "update", "separate"] as const;
-const booleanFields = new Set(["isRookie", "isPatch", "isAutograph", "isSerialNumbered"]);
-type Options = { policy: typeof importPolicies[number]; kind: "import" };
+const booleanFields = new Set(["isRookie", "isPatch", "isAutograph", "isSerialNumbered", "isJerseyMatch"]);
+type Options = { policy: typeof importPolicies[number]; kind: "import"; reviewId?: string };
 
 function importOptions(job: { kind: string; optionsJson: string }): Options {
   const options = JSON.parse(job.optionsJson);
@@ -43,34 +47,11 @@ function importOptions(job: { kind: string; optionsJson: string }): Options {
   return options;
 }
 
-export async function readImportFile(file: File) {
-  if (file.size > 10 * 1024 * 1024) throw new Error("文件不能超过 10 MB。");
-  if (/\.csv$/i.test(file.name)) return parseCsv(await file.text());
-  if (!/\.xlsx$/i.test(file.name)) throw new Error("请选择 CSV 或 XLSX 文件。");
-  const bytes = Buffer.from(await file.arrayBuffer());
-  validateXlsxArchive(bytes);
-  const book = new ExcelJS.Workbook();
-  await book.xlsx.load(bytes as unknown as ExcelJS.Buffer);
-  const sheet = book.worksheets[0];
-  if (!sheet || sheet.rowCount > 10001 || sheet.columnCount > 80) throw new Error("首个工作表为空或超过 10000 行 / 80 列。");
-  const rows: string[][] = [];
-  sheet.eachRow(row => {
-    const values: string[] = [];
-    for (let column = 1; column <= sheet.columnCount; column++) {
-      const cell = row.getCell(column);
-      if (cell.type === ExcelJS.ValueType.Formula || cell.type === ExcelJS.ValueType.Error) throw new Error("请将公式或错误单元格转换为明确的值后导入。");
-      values.push(cell.value instanceof Date ? cell.value.toISOString().slice(0, 10) : cell.text);
-    }
-    rows.push(values);
-  });
-  return validateTable(rows);
-}
-
 function normalizeValues(raw: Record<string, string | boolean>) {
   const values = normalizeCardFormValues(raw);
   if (values.acquisitionMethod === "获赠") values.acquisitionMethod = "gift_in";
   if (values.acquisitionMethod === "买入") values.acquisitionMethod = "purchase";
-  if (!("initialQuantity" in raw) && ["sold","gifted"].includes(values.collectionStatus)) values.initialQuantity = "0";
+  if (!String(raw.initialQuantity ?? "").trim() && ["sold","gifted"].includes(values.collectionStatus)) values.initialQuantity = "0";
   return values;
 }
 function validateInitial(raw: Record<string, string | boolean>) {
@@ -90,7 +71,7 @@ function validateInitial(raw: Record<string, string | boolean>) {
     if (amount) amounts[field] = formatMinorMoney(moneyValue({ amount, currency }).amountMinor, currency);
   }
   if (values.currentValue && (!valuedAt || !values.valuationSource)) throw new Error("估值需要日期和来源。");
-  if (values.currentValue) assertValuationSource(values.valuationSource);
+  if (values.currentValue) values.valuationSource = assertValuationSource(values.valuationSource);
   return { values, data, quantity, amounts };
 }
 async function findMatch(tx: Prisma.TransactionClient, match: ImportMatch, certificates: CertificateLookup) {
@@ -106,7 +87,13 @@ async function findMatch(tx: Prisma.TransactionClient, match: ImportMatch, certi
   if (matches.length > 1) throw new Error(operationMessages.ambiguousImport);
   return matches[0] ?? null;
 }
-function metadataPatch(card: Card, raw: Input["values"]) {
+function metadataPatch(card: Card, mapped: Input["values"]) {
+  // A blank spreadsheet cell is not an instruction to delete metadata.
+  const raw = Object.fromEntries(Object.entries(mapped).filter(([, value]) => value !== "").map(([key, value]) => {
+    if (value !== "#CLEAR") return [key, value];
+    if (["id", "playerName", "cardTitle", "sport", "visibility", "collectionStatus"].includes(key)) throw new Error("不能清空必填字段。");
+    return [key, booleanFields.has(key) ? false : ""];
+  }));
   const merged = normalizeCardFormValues({ ...card, ...raw });
   const data = buildCardData(merged);
   if ("collectionStatus" in raw && raw.collectionStatus !== card.collectionStatus) throw new Error("已有卡牌的收藏状态请在详情页按交易数量调整。");
@@ -122,7 +109,7 @@ function checkGrader(input: unknown, matched: unknown) {
   if (input && matched && canonicalCardField(input) !== canonicalCardField(matched)) throw new Error(differentGrader);
 }
 
-function reconcileBatch(inputs: Input[], policy: Options["policy"]) {
+function reconcileBatch(inputs: Input[], policy: Options["policy"], numbers?: number[]) {
   if (policy === "separate") return;
   // Keep the first valid row across preview pages. Updating the same object
   // twice would make the second preview invalid as soon as the first was saved.
@@ -133,7 +120,7 @@ function reconcileBatch(inputs: Input[], policy: Options["policy"]) {
     const key = row.existingId ? "id:" + row.existingId : importMatchKey(descriptor);
     const previous = first.get(key);
     if (previous === undefined) { first.set(key, index); continue; }
-    row.duplicateOf = previous + 2;
+    row.duplicateOf = numbers?.[previous] ?? previous + 2;
     const original = inputs[previous];
     if (policy === "update") {
       original.validationError = row.validationError = "同一批次有多行指向同一张卡，请合并后重新预演。";
@@ -154,6 +141,9 @@ export async function previewImport(headers: string[], rows: string[][], mapping
     if (!field) return [];
     const value = row[index];
     if (booleanFields.has(field)) {
+      if (field === "isJerseyMatch" && ["同背", "非同背"].includes(value.trim())) return [[field, value.trim() === "同背"]];
+      if (policy === "update" && !value.trim()) return [];
+      if (policy === "update" && value.trim() === "#CLEAR") return [[field, false]];
       if (!/^(true|false|1|0|是|否|)$/i.test(value.trim())) return [[field, value]];
       return [[field, /^(true|1|是)$/i.test(value.trim())]];
     }
@@ -161,18 +151,46 @@ export async function previewImport(headers: string[], rows: string[][], mapping
   })) }));
   return createPreview(inputs, { policy, kind: "import" });
 }
-export async function repreviewJob(id: string) {
+export async function repreviewJob(id: string, repeatCount?: unknown) {
   const job = await prisma.bulkJob.findUniqueOrThrow({ where: { id }, include: { rows: { orderBy: { rowNumber: "asc" } } } });
   const options = importOptions(job);
-  return createPreview(job.rows.map(row => ({ values: (JSON.parse(row.inputJson) as Input).values })), options, randomUUID());
+  const original = (row: { inputJson: string }): Input => ({ values: (JSON.parse(row.inputJson) as Input).values });
+  if (repeatCount !== undefined) {
+    if (repeatCount !== job.rows.length || !["complete", "undone"].includes(job.status)) throw new Error("请先完成或撤销当前批次。");
+    // Repeated clicks on the same confirmation resolve to the same child.
+    return createPreview(job.rows.map(original), { kind: "import", policy: options.policy }, job.id);
+  }
+  if (job.status.startsWith("undo")) throw new Error("此批次已进入撤销流程。");
+  const remaining = job.rows.filter(row => ["pending", "failed"].includes(row.status));
+  if (!remaining.length) return getJob(id);
+  const inputs = remaining.map(original);
+  await prepareInputs(inputs, options, remaining.map(row => row.rowNumber));
+  // Refresh only unfinished rows in place. A second runnable copy would let an
+  // old window apply them twice and split undo across two unrelated jobs.
+  const refresh = remaining.map((row, i) => ({
+    id: row.id, jobId: id, rowNumber: row.rowNumber, inputJson: json(inputs[i]),
+    status: inputs[i].validationError ? "failed" : "pending",
+    error: inputs[i].validationError ?? null, cardId: inputs[i].existingId ?? null
+  }));
+  if (refresh.some((row, i) => row.inputJson !== remaining[i].inputJson || row.status !== remaining[i].status || row.error !== remaining[i].error)) {
+    await prisma.$transaction(async tx => {
+      const updated = await tx.bulkJob.updateMany({
+        where: { id, optionsJson: job.optionsJson, updatedAt: job.updatedAt },
+        data: { optionsJson: json({ ...options, reviewId: randomUUID() }) }
+      });
+      if (!updated.count) throw new OperationError("conflict", operationMessages.importChanged);
+      const deleted = await tx.bulkJobRow.deleteMany({ where: { jobId: id, status: { in: ["pending", "failed"] } } });
+      if (deleted.count !== remaining.length) throw new OperationError("conflict", operationMessages.importChanged);
+      await tx.bulkJobRow.createMany({ data: refresh });
+    }, { timeout: 30_000 });
+  }
+  return getJob(id);
 }
-async function createPreview(inputs: Input[], options: Options, newBatch = "") {
-  const token = fingerprint({ version: 2, inputs, options, newBatch });
+
+async function prepareInputs(inputs: Input[], options: Options, numbers?: number[]) {
   for (const input of inputs) {
     for (const [field, value] of Object.entries(input.values)) if (typeof value === "string") input.values[field] = value.trim();
   }
-  const existing = await prisma.bulkJob.findUnique({ where: { token } });
-  if (existing) return getJob(existing.id);
   const certificates = new CertificateLookup();
   for (let offset = 0; offset < inputs.length; offset += 100) {
     const batch = inputs.slice(offset, offset + 100);
@@ -192,7 +210,7 @@ async function createPreview(inputs: Input[], options: Options, newBatch = "") {
       if (card) {
         if (descriptor?.kind === "certificate") checkGrader(input.values.gradingCompany, card.gradingCompany);
         input.target = card.playerName + " · " + card.cardTitle;
-        input.existingId = card.id; input.expected = fingerprint(card);
+        input.existingId = card.id; input.expected = cardFingerprint(card);
         if (options.policy === "update") {
           const patch = metadataPatch(card, input.values);
           input.changes = {};
@@ -204,10 +222,20 @@ async function createPreview(inputs: Input[], options: Options, newBatch = "") {
           }
           if (["acquisitionMethod", "purchasePrice", "purchaseDate", "currentValue", "initialQuantity"].some(key => input.values[key])) throw new Error("更新已有卡牌仅接受档案字段；估值和交易请在详情页记录。");
         }
-      } else input.amounts = validateInitial(input.values).amounts;
+      } else {
+        if (options.policy === "update" && Object.values(input.values).includes("#CLEAR")) throw new Error("未匹配到已有卡牌，不能清空字段。");
+        input.amounts = validateInitial(input.values).amounts;
+      }
     } catch (error) { input.validationError = error instanceof Error ? error.message : "预演失败。"; }
   }
-  reconcileBatch(inputs, options.policy);
+  reconcileBatch(inputs, options.policy, numbers);
+}
+
+async function createPreview(inputs: Input[], options: Options, newBatch = "") {
+  const token = fingerprint({ version: 2, inputs, options, newBatch });
+  const existing = await prisma.bulkJob.findUnique({ where: { token } });
+  if (existing) return getJob(existing.id);
+  await prepareInputs(inputs, options);
   const job = await prisma.bulkJob.create({ data: { token, kind: options.kind, optionsJson: json(options), rows: { create: inputs.map((input, index) => ({ rowNumber: index + 2, inputJson: json(input), status: input.validationError ? "failed" : "pending", error: input.validationError ?? null, cardId: input.existingId })) } } });
   return getJob(job.id);
 }
@@ -217,7 +245,7 @@ export async function getJob(id: string, after = 0) {
   const groups = await prisma.bulkJobRow.groupBy({ by: ["status"], where: { jobId: id }, _count: true });
   const counts = Object.fromEntries(groups.map(row => [row.status, row._count]));
   const rows = job.rows.slice(0, 100);
-  return { id: job.id, kind: job.kind, status: job.status, createdAt: job.createdAt.toISOString(), counts, total: groups.reduce((sum, row) => sum + row._count, 0), nextRow: job.rows.length > 100 ? rows.at(-1)!.rowNumber : null, rows: rows.map(row => {
+  return { id: job.id, kind: job.kind, policy: options.policy, reviewId: options.reviewId, status: job.status, createdAt: job.createdAt.toISOString(), counts, total: groups.reduce((sum, row) => sum + row._count, 0), nextRow: job.rows.length > 100 ? rows.at(-1)!.rowNumber : null, rows: rows.map(row => {
     const { values, amounts, changes, target, existingId, duplicateOf } = JSON.parse(row.inputJson) as Input;
     const operation = options.policy === "skip" && (existingId || duplicateOf) ? "skip" : existingId ? "update" : "create";
     return { id: row.id, rowNumber: row.rowNumber, status: row.status, error: row.error, cardId: row.cardId, values, amounts, operation, changes, target, duplicateOf };
@@ -225,26 +253,36 @@ export async function getJob(id: string, after = 0) {
 }
 
 // Each row is a transaction. Replaying a request never repeats a committed row.
-export async function applyJob(id: string, undo = false, cursor?: number) {
+export async function applyJob(id: string, undo = false, cursor?: number, reviewId?: unknown) {
   const job = await prisma.bulkJob.findUniqueOrThrow({ where: { id } });
   const options = importOptions(job);
-  if (job.status === "undone" && !undo) throw new Error("此批次已撤销。");
+  if (!undo && job.status.startsWith("undo")) throw new Error("此批次已进入撤销流程。");
+  if (!undo && options.reviewId !== reviewId) throw new OperationError("conflict", operationMessages.importChanged);
   const eligible = undo ? ["applied", "undo-failed"] : ["pending", "failed"];
   const candidates = await prisma.bulkJobRow.findMany({
     where: { jobId: id, status: { in: eligible }, ...(cursor === undefined ? {} : { rowNumber: undo ? { lt: cursor } : { gt: cursor } }) },
     orderBy: { rowNumber: undo ? "desc" : "asc" }, take: 50
   });
+  // A process can stop after any committed row, including the first chunk of
+  // an undo. Mark its direction before work so Settings can resume it safely.
+  if (candidates.length) {
+    const started = await prisma.bulkJob.updateMany({
+      where: { id, updatedAt: job.updatedAt, status: job.status, optionsJson: job.optionsJson },
+      data: { status: undo ? "undo-running" : "running" }
+    });
+    if (!started.count) throw new OperationError("conflict", operationMessages.importChanged);
+  }
   let certificates = new CertificateLookup();
   for (const candidate of candidates) {
     try {
       await prisma.$transaction(async tx => {
         const row = await tx.bulkJobRow.findUniqueOrThrow({ where: { id: candidate.id } });
-        if (!eligible.includes(row.status)) return;
+        if (!eligible.includes(row.status) || row.inputJson !== candidate.inputJson) return;
         const input = JSON.parse(row.inputJson) as Input;
         if (undo) {
           const current = await tx.card.findUnique({ where: { id: row.cardId! }, include: evidenceInclude });
           const after = JSON.parse(row.afterJson!) as { fingerprint: string };
-          if (!current || fingerprint(current) !== after.fingerprint) throw new Error("卡牌已被后续修改，不能自动撤销。");
+          if (!current || cardFingerprint(current) !== after.fingerprint) throw new Error("卡牌已被后续修改，不能自动撤销。");
           if (!row.beforeJson) await tx.card.delete({ where: { id: current.id } });
           else {
             const before = JSON.parse(row.beforeJson) as Card;
@@ -261,7 +299,7 @@ export async function applyJob(id: string, undo = false, cursor?: number) {
         if (input.existingId && card?.id !== input.existingId || input.duplicateOf && !card) throw new Error(operationMessages.importChanged);
         if (card && match?.kind === "certificate") checkGrader(input.values.gradingCompany, card.gradingCompany);
         if (card && options.policy === "skip") { await tx.bulkJobRow.update({ where: { id: row.id }, data: { status: "skipped", cardId: card.id, error: null } }); return; }
-        if (card && options.policy === "update" && fingerprint(card) !== input.expected) throw new Error("预演后卡牌发生变化，请重新建立批次。");
+        if (card && options.policy === "update" && cardFingerprint(card) !== input.expected) throw new Error("预演后卡牌发生变化，请重新建立批次。");
         let cardId: string;
         let beforeJson: string | null = null;
         if (card) {
@@ -280,11 +318,11 @@ export async function applyJob(id: string, undo = false, cursor?: number) {
         if (match?.kind === "certificate") {
           await certificates.track(tx, current, card ?? undefined);
         }
-        await tx.bulkJobRow.update({ where: { id: row.id }, data: { status: "applied", error: null, cardId, beforeJson, afterJson: json({ fingerprint: fingerprint(current) }) } });
+        await tx.bulkJobRow.update({ where: { id: row.id }, data: { status: "applied", error: null, cardId, beforeJson, afterJson: json({ fingerprint: cardFingerprint(current) }) } });
       }, { timeout: 15000 });
     } catch (error) {
       certificates = new CertificateLookup();
-      await prisma.bulkJobRow.updateMany({ where: { id: candidate.id, status: { in: eligible } }, data: { status: undo ? "undo-failed" : "failed", error: error instanceof Error ? error.message : "操作失败。" } });
+      await prisma.bulkJobRow.updateMany({ where: { id: candidate.id, inputJson: candidate.inputJson, status: { in: eligible } }, data: { status: undo ? "undo-failed" : "failed", error: error instanceof Error ? error.message : "操作失败。" } });
     }
   }
   const counts = await prisma.bulkJobRow.groupBy({ by: ["status"], where: { jobId: id }, _count: true });

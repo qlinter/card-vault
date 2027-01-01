@@ -6,6 +6,7 @@ import { groupStyles, groupStageLimit, type GroupPhotoStyle } from "@/lib/group-
 import { renderGroupPhoto, type PhotoSource } from "@/lib/group-photo-render";
 import { PhotoAiError, requestStagePlate } from "@/lib/group-photo-ai-client";
 import type { StudioStagePlan } from "@/lib/group-photo-stage-plan";
+import type { groupPhotoService } from "@/lib/group-photo-ai-server";
 import type { PhotoCandidate as Candidate, PhotoCatalog } from "@/lib/group-photo-catalog";
 import { photoBatchSize } from "@/lib/group-photo-parameters";
 import { usePhotoCatalog } from "./use-photo-catalog";
@@ -14,7 +15,7 @@ import { useLanguage } from "./language-provider";
 import { ShowcaseImage } from "./showcase-image";
 import { ShowcaseIcon } from "./showcase-icon";
 
-export function GroupPhotoEditor({ catalog }: { catalog: PhotoCatalog }) {
+export function GroupPhotoEditor({ catalog, service }: { catalog: PhotoCatalog; service: ReturnType<typeof groupPhotoService> }) {
   const en = useLanguage().locale === "en";
   const [query, setQuery] = useState("");
   const [shown, setShown] = useState(photoBatchSize);
@@ -43,7 +44,7 @@ export function GroupPhotoEditor({ catalog }: { catalog: PhotoCatalog }) {
   const problem = !count ? en ? "Select at least one card." : "请至少选择一张卡牌。"
     : count < limit.min ? en ? `${limit.en} needs at least ${limit.min} cards.` : `${limit.zh}至少需要 ${limit.min} 张卡牌。`
     : count > limit.max ? en ? `${limit.en} supports up to ${limit.max} cards. Adjust the selection or composition.` : `${limit.zh}最多 ${limit.max} 张，请调整选卡或构图。`
-    : missing.length ? en ? `${missing.length} selected cards need an accepted studio image.` : `有 ${missing.length} 张缺少已采用的 AI 展馆图，请先补图或移出选择。` : "";
+    : missing.length ? en ? `${missing.length} selected cards need an accepted studio image.` : `有 ${missing.length} 张缺少可用的展馆图，请先补图或移出选择。` : "";
   function sourceFor(card: Candidate): PhotoSource {
     if (!card.studio) throw new Error(card.name);
     return { url: card.studio,
@@ -69,15 +70,16 @@ export function GroupPhotoEditor({ catalog }: { catalog: PhotoCatalog }) {
     invalidate(); setSelected(next);
   }
   async function refineStage(photo: Blob, plan: StudioStagePlan, signal: AbortSignal) {
-    const digest = JSON.stringify(plan) + Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await photo.arrayBuffer()))).join(",");
+    if (!service) throw new PhotoAiError("key");
+    const digest = service.revision + JSON.stringify(plan) + Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await photo.arrayBuffer()))).join(",");
     if (!preview?.refined && cachedPlate.current?.digest === digest) return cachedPlate.current.png;
-    const png = await requestStagePlate(photo,plan,signal);
+    const png = await requestStagePlate(photo,plan,service.revision,signal);
     signal.throwIfAborted();
     cachedPlate.current = {digest,png};
     return png;
   }
   async function generate(mode: "local" | "stage") {
-    if (busy || problem) return;
+    if (busy || problem || (mode === "stage" && (!service || mosaic))) return;
     const controller = new AbortController(); current.current = controller; setProcessed(0); setTask(mode); setError(null); setCalibrating(null);
     let sources: Candidate[] = [];
     try {
@@ -156,14 +158,25 @@ export function GroupPhotoEditor({ catalog }: { catalog: PhotoCatalog }) {
         {preview ? <img src={preview.url} alt={en ? "Group photo preview" : "合影预览"} /> : <span>{busy ? en ? "Rendering…" : "合成中…" : en ? "Photo preview" : "合影预览"}</span>}
       </div>}
       <div className="group-photo-actions">
-        <button className="btn" disabled={busy || !!calibrating || Boolean(problem)} onClick={() => generate("local")}>{task === "local" ? en ? "Rendering…" : "合成中…" : en ? "Generate preview" : "生成预览"}</button>
-        {!mosaic && <button className="btn btn-secondary" disabled={busy || !!calibrating || !!problem} onClick={() => generate("stage")}>{task === "stage" ? en ? "Refining…" : "精修中…" : preview?.refined ? en ? "Generate new set" : "重新生成展台" : en ? "AI studio lighting" : "AI 展台精修"}</button>}
+        {(!preview || preview.refined) && <button className={preview ? "btn btn-secondary" : "btn btn-primary"}
+          disabled={busy || !!calibrating || Boolean(problem)} onClick={() => generate("local")}>
+          {task === "local" ? en ? "Rendering…" : "合成中…" : en ? "Generate preview locally" : "本机生成预览"}
+        </button>}
+        {!mosaic && service && <button className="btn btn-secondary" aria-describedby="group-photo-cost"
+          disabled={busy || !!calibrating || Boolean(problem)} onClick={() => generate("stage")}>
+          {task === "stage" ? en ? "Refining…" : "精修中…" : preview?.refined ? en ? "Generate new set" : "重新生成展台" : en ? "AI studio lighting" : "AI 展台精修"}
+        </button>}
         {busy && <>{mosaic && <span role="status">{processed} / {count}</span>}<button className="showcase-tool" onClick={stop}>{en ? "Cancel" : "取消"}</button></>}
         {missing.length > 0 && <button className="showcase-tool" onClick={() => { invalidate(); setSelected(new Set(chosen.filter(available))); }}>{en ? "Deselect missing images" : "移出缺图卡牌"}</button>}
-        {preview && <a className="btn" href={preview.url} download={(mosaic ? "Card Vault Mosaic" : title.trim().replace(/[<>:"/\\|?*]/g, "") || "Card Vault") + ".png"}>{en ? "Download PNG" : "下载 PNG"}</a>}
+        {preview && <a className="btn btn-primary" href={preview.url} download={(mosaic ? "Card Vault Mosaic" : title.trim().replace(/[<>:"/\\|?*]/g, "") || "Card Vault") + ".png"}>{en ? "Download PNG" : "下载 PNG"}</a>}
       </div>
       <div aria-live="polite" className="group-photo-status">{error?.text || problem}
-        {!mosaic && <p>{en ? "AI uses the first selected studio photo as the set reference." : "AI 展台精修使用已选第一张展馆图作为摄影参考。"}</p>}
+        {!mosaic && service && <p id="group-photo-cost">{en
+          ? "Local previews are offline. AI lighting sends the first selected studio image and a layout diagram to " + service.label + ". Charges may apply."
+          : "本机预览无需联网。AI 精修会将选中的第一张展馆图和构图示意图发送至 " + service.label + "，可能收费。"}</p>}
+        {!mosaic && !service && !problem && <Link className="showcase-tool" href="/settings?section=ai#studio-photos">
+          {en ? "Set up AI studio lighting" : "设置 AI 展台精修"}
+        </Link>}
         {error?.ai && <Link className="showcase-tool" href="/settings?section=ai#studio-photos">{en ? "Image AI settings" : "图片 AI 设置"}</Link>}
         {preview && <p>{preview.refined && (en ? "AI studio lighting · " : "AI 展台精修 · ")}{preview.width} × {preview.height} px · {en ? "Card face long edge" : "卡面长边"} {preview.faceLong} px</p>}
         {restricted > 0 && <p>{en ? `Selection includes ${restricted} private or unlisted cards.` : `已选卡牌中含 ${restricted} 张私密或仅链接可见的卡牌。`}</p>}

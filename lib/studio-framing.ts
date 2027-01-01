@@ -12,7 +12,12 @@ export type StudioEntry = {
   source?: string;
   frame?: StudioFrame;
 };
-export type EntryDefaults = Pick<StudioStyle, "style"> & { available: StudioStyle["style"][] };
+export type EntryDefaults = StudioStyle & {
+  automatic: boolean;
+  available: StudioStyle["style"][];
+  services: Partial<Record<StudioStyle["style"], string>>;
+  revisions: Partial<Record<StudioStyle["style"], string>>;
+};
 export const fullFrame: Quad = [0, 0, 1, 0, 1, 1, 0, 1];
 
 export function isBox(value: unknown): value is Box {

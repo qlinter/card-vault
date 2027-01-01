@@ -69,6 +69,11 @@ function currentSchemaObjects() {
 
 function validateCurrentSchema(db) {
   const issues = schemaIssues(db, requiredSchema);
+  // A missing flag is valid on original backups. Only a working copy may add it.
+  const match = db.prepare("PRAGMA table_info(Card)").all().find(column => column.name === "isJerseyMatch");
+  if (match && (!match.notnull || match.dflt_value !== "0" || !["BOOLEAN", "INTEGER"].includes(match.type.toUpperCase()))) {
+    issues.push("是否同背字段格式无效");
+  }
   const valuationSql = db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='CardValuation'").get()?.sql ?? "";
   const sources = valuationSql.match(/CHECK\s*\(\s*source\s+IN\s*\(([^)]*)\)\s*\)/i)?.[1].match(/'([^']*)'/g)?.map(value => value.slice(1, -1)) ?? [];
   if (sources.length !== valuationSources.length || valuationSources.some(value => !sources.includes(value))) issues.push("估值来源约束不是当前格式");
@@ -92,6 +97,7 @@ function createCurrentSchema(db) {
       id TEXT PRIMARY KEY NOT NULL, playerName TEXT NOT NULL, cardTitle TEXT NOT NULL, sport TEXT NOT NULL,
       team TEXT, year TEXT, brand TEXT, productLine TEXT, subsetName TEXT, parallel TEXT, cardNumber TEXT,
       isSerialNumbered BOOLEAN NOT NULL DEFAULT 0, serialNumber TEXT, serialRange TEXT,
+      isJerseyMatch BOOLEAN NOT NULL DEFAULT 0 CHECK (isJerseyMatch IN (0, 1)),
       isRookie BOOLEAN NOT NULL DEFAULT 0, isAutograph BOOLEAN NOT NULL DEFAULT 0, autoType TEXT,
       isPatch BOOLEAN NOT NULL DEFAULT 0, patchType TEXT, gradingCompany TEXT, grade TEXT, certNumber TEXT,
       gradingLink TEXT, visibility TEXT NOT NULL DEFAULT 'private', collectionStatus TEXT NOT NULL DEFAULT 'holding',
@@ -305,6 +311,20 @@ function enableGiftTransactions(db) {
   finally { db.exec("PRAGMA legacy_alter_table=OFF; PRAGMA foreign_keys=ON"); }
 }
 
+function ensureCardColumns(db, dbPath) {
+  const needsOrder = () => !db.prepare("PRAGMA table_info(CardImage)").all().some(column => column.name === "sortOrder");
+  const needsMatch = () => !db.prepare("PRAGMA table_info(Card)").all().some(column => column.name === "isJerseyMatch");
+  if (!needsOrder() && !needsMatch()) return;
+  validateDatabase(dbPath);
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    if (needsOrder()) db.exec("ALTER TABLE CardImage ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0");
+    // A constant default preserves existing rows, timestamps and tracking revisions.
+    if (needsMatch()) db.exec("ALTER TABLE Card ADD COLUMN isJerseyMatch BOOLEAN NOT NULL DEFAULT 0 CHECK (isJerseyMatch IN (0, 1))");
+    db.exec("COMMIT");
+  } catch (error) { db.exec("ROLLBACK"); throw error; }
+}
+
 function initializeDatabase(dbPath) {
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
   let initialized;
@@ -315,14 +335,7 @@ function initializeDatabase(dbPath) {
       validateDatabase(dbPath);
       enableGiftTransactions(db);
     }
-    if (!initialized && !db.prepare("PRAGMA table_info(CardImage)").all().some(column => column.name === "sortOrder")) {
-      validateDatabase(dbPath);
-      db.exec("BEGIN IMMEDIATE");
-      try {
-        if (!db.prepare("PRAGMA table_info(CardImage)").all().some(column => column.name === "sortOrder")) db.exec("ALTER TABLE CardImage ADD COLUMN sortOrder INTEGER NOT NULL DEFAULT 0");
-        db.exec("COMMIT");
-      } catch (error) { db.exec("ROLLBACK"); throw error; }
-    }
+    if (!initialized) ensureCardColumns(db, dbPath);
     if (initialized) {
       db.exec("PRAGMA foreign_keys = ON; BEGIN IMMEDIATE;");
       try {

@@ -38,7 +38,7 @@ function orphanTypeLabel(file: OrphanFile) {
 
 function StudioHealth({ studio }: { studio: NonNullable<DataHealth["studio"]> }) {
   const groups = [
-    { label: "待生成", cards: studio.missing },
+    { label: "缺图", cards: studio.missing },
     { label: "待确认", cards: studio.review },
     { label: "损坏", cards: studio.damaged },
     { label: "失败记录", cards: studio.failures ?? [] },
@@ -46,7 +46,7 @@ function StudioHealth({ studio }: { studio: NonNullable<DataHealth["studio"]> })
   ];
   return <details>
     <summary>
-      <UiText text="AI 展馆图" /> · <UiText text="已生成" /> {studio.ready}
+      <UiText text="展馆图" /> · <UiText text="已就绪" /> {studio.ready}
       {groups.map(({ label, cards }) => (
         <span key={label}> · <UiText text={label} /> {cards.length}</span>
       ))}
@@ -102,6 +102,8 @@ function MediaIssues({ health }: { health: DataHealth }) {
 export function StorageSettings({ currentPath }: StorageSettingsProps) {
   const { t } = useLanguage();
   const [displayedPath, setDisplayedPath] = useState(currentPath);
+  const [available, setAvailable] = useState(false);
+  useEffect(() => { setAvailable(Boolean(desktopApi())); }, []);
   const [busyAction, setBusyAction] = useState<"storage" | "health" | "fullHealth" | "cleanup" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [health, setHealth] = useState<DataHealth | null>(null);
@@ -218,8 +220,8 @@ export function StorageSettings({ currentPath }: StorageSettingsProps) {
   const busy = busyAction !== null || revealingPath !== null || activeStorageOperation !== null;
 
   return (
-    <SettingsSubsection id="data-maintenance" className="storage-settings" title={t("维护")} meta={
-        <div className="storage-actions">
+    <SettingsSubsection className="storage-settings" title={t("收藏库")} meta={
+        available && <div className="storage-actions">
           <button type="button" className="btn btn-secondary" onClick={handleChooseDirectory} disabled={busy}>
             {busyAction === "storage" ? <UiText text={"处理中..."} /> : <UiText text={"更改存储路径"} />}
           </button>
@@ -237,6 +239,11 @@ export function StorageSettings({ currentPath }: StorageSettingsProps) {
           <strong>{health.ok ? <UiText text={"数据状态正常"} /> : <UiText text={"数据需要处理"} />}</strong>
           <p><UiText text="数据库：{0}；卡牌 {1} 张；图片记录 {2} 条；待处理项目 {3} 个；分享集 {4} 个。" values={[health.integrity, health.counts.cards, health.counts.images, health.counts.queueItems, health.counts.shares]} /></p>
           <p><UiText text="缺失文件 {0} 个；未被数据库引用的文件 {1} 个。" values={[health.missingFiles.length, health.orphanFiles.length]} /></p>
+          {health.repairableDraftIds?.length ? <div className="draft-repair-links">
+            <strong><UiText text="有 {0} 份草稿需要重新关联图片" values={[health.repairableDraftIds.length]} /></strong>
+            {health.repairableDraftIds.map((id, index) => <a className="btn btn-secondary" key={id} href={`/cards/new?draft=${encodeURIComponent(id)}`}>
+              <UiText text="恢复草稿 {0}" values={[index + 1]} /></a>)}
+          </div> : null}
           <MediaIssues health={health} />
           {health.studio && <StudioHealth studio={health.studio} />}
           {health.issues.map((issue, i) => <p key={i}><UiText text={issue} /></p>)}

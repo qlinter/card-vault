@@ -43,6 +43,7 @@ for (const extraTable of [false, true]) {
   test(`published 1.5.1 data opens with the image order and gift transaction upgrades (extra table: ${extraTable})`, t => {
     const f = fixture(t, extraTable), before = fs.readFileSync(f.file);
     const expected = storedRows(f.file);
+    for (const row of expected.find(([name]) => name === "Card")[1]) row.isJerseyMatch = 0;
     validateDatabase(f.file);
     assert.deepEqual(fs.readFileSync(f.file), before);
     assert.equal(initializeDatabase(f.file).initialized, false);
@@ -57,6 +58,7 @@ for (const extraTable of [false, true]) {
   test(`restore preserves the current format and ignores unused tables (extra table: ${extraTable})`, t => {
     const f = fixture(t, extraTable), before = fs.readFileSync(f.file);
     const expected = storedRows(f.file);
+    for (const row of expected.find(([name]) => name === "Card")[1]) row.isJerseyMatch = 0;
     writeBackupManifest(f.data);
     const target = path.join(f.root, "restored");
     const service = createRestoreService({

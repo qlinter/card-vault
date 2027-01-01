@@ -1,3 +1,4 @@
+import { maxRecognitionImageBytes } from "./card-image-limits.js";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import {
@@ -12,7 +13,6 @@ import { prisma } from "@/lib/prisma";
 import { getUploadsDir } from "@/lib/storage-paths";
 
 const uploadsDir = getUploadsDir();
-const maxRecognitionImageBytes = 10 * 1024 * 1024;
 
 export function summarizeCardEntryRecognition(recognition: {
   status: string;
@@ -56,11 +56,15 @@ export async function recoverInterruptedCardEntryRecognitions() {
   });
 }
 
+export class RecognitionConflict extends Error {}
+
 export async function recognizeCardEntryQueueItem(
   itemId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  expectedAttempt?: string | null
 ): Promise<CardEntryRecognitionSummary> {
   await recoverInterruptedCardEntryRecognitions();
+  signal?.throwIfAborted();
   const item = await prisma.cardEntryQueueItem.findFirst({
     where: { id: itemId, status: "ready" },
     include: {
@@ -70,24 +74,38 @@ export async function recognizeCardEntryQueueItem(
   });
   if (!item) throw new Error("队列项目不存在或图片尚未准备完成。");
   if (item.recognition?.status === "recognizing") {
-    throw new Error("该项目正在识别，请等待当前任务完成。");
+    throw new RecognitionConflict("该项目正在识别，请等待当前任务完成。");
   }
   const images = item.images.slice(0, 2);
   if (images.length < 1 || images.some((image) => !image.processedPath)) {
     throw new Error("队列项目缺少可识别的预处理图片。");
   }
 
-  await prisma.cardEntryRecognition.upsert({
-    where: { itemId },
-    create: { itemId, status: "recognizing", attemptCount: 1 },
-    update: {
-      status: "recognizing",
-      suggestionJson: null,
-      confidenceJson: null,
-      errorMessage: null,
-      attemptCount: { increment: 1 }
+  // The row ID and monotonically increasing attempt number form an execution
+  // token. Claim by compare-and-swap before any file or model work.
+  const previous = item.recognition;
+  const attempt = previous?.attemptCount ?? 0;
+  const conflict = () => new RecognitionConflict("该项目的识别状态已变化，请刷新后重试。");
+  if (expectedAttempt != null && String(attempt) !== expectedAttempt) throw conflict();
+  if (previous?.status === "review" && expectedAttempt == null) return summarizeCardEntryRecognition(previous);
+  let id: string;
+  if (previous) {
+    id = previous.id;
+    const claimed = await prisma.cardEntryRecognition.updateMany({
+      where: { id, itemId, status: previous.status, attemptCount: attempt },
+      data: { status: "recognizing", suggestionJson: null, confidenceJson: null, errorMessage: null, attemptCount: { increment: 1 } }
+    });
+    if (!claimed.count) throw conflict();
+  } else {
+    try {
+      const claimed = await prisma.cardEntryRecognition.create({ data: { itemId, status: "recognizing", attemptCount: 1 } });
+      id = claimed.id;
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "P2002") throw conflict();
+      throw error;
     }
-  });
+  }
+  const owner = { id, itemId, attemptCount: attempt + 1, status: "recognizing" };
 
   try {
     const recognitionImages = await Promise.all(images.map(async (image) => {
@@ -99,10 +117,11 @@ export async function recognizeCardEntryQueueItem(
       }
       return { mimeType: "image/webp", buffer };
     }));
+    signal?.throwIfAborted();
     const result = await recognizeCardImages(recognitionImages, signal);
     signal?.throwIfAborted();
     const recognition = await prisma.cardEntryRecognition.update({
-      where: { itemId },
+      where: owner,
       data: {
         status: "review",
         suggestionJson: JSON.stringify(result.suggestion),
@@ -112,8 +131,8 @@ export async function recognizeCardEntryQueueItem(
     });
     return summarizeCardEntryRecognition(recognition);
   } catch (error) {
-    await prisma.cardEntryRecognition.update({
-      where: { itemId },
+    await prisma.cardEntryRecognition.updateMany({
+      where: owner,
       data: {
         status: "failed",
         errorMessage: errorMessage(error, "AI 识别失败。请检查设置后重试。").slice(0, 500)

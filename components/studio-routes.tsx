@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { PublicAiSettings } from "@/lib/ai-settings";
 import { studioStyleNames } from "@/lib/studio-messages";
 import { studioModels, studioStyles, studioMiniMaxModels, validStudioRoute, type StudioRoute } from "@/lib/ai-settings-core";
@@ -10,6 +10,7 @@ import { useLanguage } from "./language-provider";
 
 type Fields = PublicAiSettings["studio"];
 type Props = {
+  children: ReactNode;
   value: Fields; saved: Fields; disabled: boolean; loading: boolean; keyChanged: boolean;
   expanded: boolean; onExpand: (open: boolean) => void; onChange: (patch: Partial<Fields>) => void;
   style: Fields["style"]; onStyle: (style: Fields["style"]) => void; lists: StudioModelLists;
@@ -42,7 +43,7 @@ function ModelChoice({label,value,fallback,models,disabled,onChange}:{
   </div>;
 }
 
-export function StudioRoutes({value,saved,style,onStyle,expanded,onExpand,disabled,loading,keyChanged,onChange,lists}:Props) {
+export function StudioRoutes({children,value,saved,style,onStyle,expanded,onExpand,disabled,loading,keyChanged,onChange,lists}:Props) {
   const en=useLanguage().locale==="en";
   const [reset,setReset]=useState(0);
   const route=value.routes?.[style] ?? {};
@@ -88,9 +89,11 @@ export function StudioRoutes({value,saved,style,onStyle,expanded,onExpand,disabl
   }
   return <div className="cv-routes">
     <button type="button" className="cv-advanced-toggle" aria-expanded={expanded} onClick={()=>onExpand(!expanded)}>
-      {en?"Advanced · Single-card models":"高级设置 · 单卡模型"}<span aria-hidden="true">{expanded?"−":"+"}</span>
+      {en?"Advanced · Image and style models":"高级设置 · 图片模型与样式"}<span aria-hidden="true">{expanded?"−":"+"}</span>
     </button>
     {expanded && <div className="cv-routes-body">
+      {children}
+      <strong>{en ? "Models for individual styles" : "按样式指定模型"}</strong>
       <div className="cv-toolbar cv-route-style">
         <label>{en?"Style to edit":"要设置的样式"}
           <select disabled={disabled} value={style} onChange={e=>onStyle(e.target.value as Fields["style"])}>

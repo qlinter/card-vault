@@ -2,37 +2,23 @@
 
 简体中文 | [English](./README.en.md)
 
-Card Vault 是本地优先的 Windows 球星卡收藏管理应用，基于 Next.js、React、Prisma、SQLite 和 Electron。收藏档案、图片和财务历史保存在本机；AI 与分享托管是可选外部服务。
+Card Vault 是 Windows 上的个人球星卡收藏工具。卡牌档案、原图、交易与估值保存在本机。离线即可录入、查找、统计和展示，AI 与对外分享按需使用。
 
 ## 当前版本
 
-源码版本 `1.8.2` 支持逐卡取景、对比生图模型和制作双面画册，改进展墙搜索、分享选卡与访客界面。详见 [v1.8.2 版本说明](./docs/README.md#current-release)。
+Windows x64 `1.8.3` · [发布页与 SHA-256 校验清单](https://github.com/qlinter/card-vault/releases/tag/v1.8.3) · [版本说明](./docs/README.md#current-release)
 
-Windows x64 版本 `1.8.1` 的[发布页](https://github.com/qlinter/card-vault/releases/tag/v1.8.1)提供安装包 `card-vault-1.8.1-setup.exe`、便携包 `card-vault-1.8.1-portable.zip` 和 SHA-256 清单。升级前请先[完整备份](./docs/data-guide.md#backup)。
+- 日常安装使用 [card-vault-1.8.3-setup.exe](https://github.com/qlinter/card-vault/releases/download/v1.8.3/card-vault-1.8.3-setup.exe)。
+- 免安装使用 [card-vault-1.8.3-portable.zip](https://github.com/qlinter/card-vault/releases/download/v1.8.3/card-vault-1.8.3-portable.zip)，请先完整解压。
 
-## 主要能力
-
-- 本地账户：离线登录、退出登录、Windows 锁屏保护及恢复码；账户独立于收藏备份，应用访问保护不等于文件加密。
-- 收藏管理：网格与列表筛选、最多五张原图、首图选择、草稿、模板、队列录入、人工确认的 AI 识图及单卡履历。
-- 财务与统计：买卖与赠与、费用、估值、实物数量、人工汇率，总览／趋势／结构／明细及收藏回顾。
-- 展示与分享：访客展墙、可生成或本地上传的展馆图、筛选卡牌合影、沉浸式浏览、可编辑分享集和静态网页导出。
-- 数据与设置：CSV/XLSX 导入预演和冲突保护撤销、完整备份恢复、目标与寻卡、四种应用主题及按设备保存的 AI 代理配置。
-
-本项目没有独立手机应用；窄视口检查主要覆盖分享网页与桌面窄窗口。
+升级前请[完整备份并复检](./docs/data-guide.md#backup)。便携包只包含程序，换机时需另行迁移收藏。账户与恢复码独立于收藏备份，请单独保管。
 
 ## 本地启动
 
-使用 Node.js 24.x（最低 24.15.0）和项目锁文件：
+从源码运行时，请使用 Node.js 24.x（最低 24.15.0）并双击 [start-desktop.bat](./start-desktop.bat)。脚本会检查依赖并在需要时重新构建当前工作区。首次运行需要联网。手动启动、测试与打包见[开发维护](./docs/development.md)。
 
-```powershell
-npm ci
-npm run db:init
-npm run build
-npm run electron
-```
+## 使用指南
 
-也可运行 `start-desktop.bat`。开发环境、检查命令与代码职责见[开发维护](./docs/development.md)；打包和签名见[Windows 分发](docs/development.md#windows-distribution)。执行数据库初始化前请确认使用的是预期的数据路径。
+[录入、展示与分享](./docs/collection-guide.md) · [统计与财务](./docs/financial-history-model.md) · [账户、导入与备份](./docs/data-guide.md) · [文档索引](./docs/README.md) · [版本历史](./docs/history/README.md)
 
-## 文档
-
-[文档总入口](./docs/README.md)按功能索引操作指南和开发资料。[版本历史](./docs/history/README.md)收录中英文摘要、发布结果与开发记录。应用内可打开「设置 → 帮助与版本 → 使用说明」。
+应用内帮助位于「设置 → 帮助与版本 → 使用说明」。

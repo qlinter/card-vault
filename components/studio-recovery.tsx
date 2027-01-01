@@ -29,12 +29,12 @@ export function StudioRecovery({ hasKey, dirty, revision, children }: { hasKey: 
   const polling = running.length > 0 || (waiting > 0 && !inventory?.paused);
   const { refresh, loadFailed } = useStudioPolling(fetchInventory, setInventory, polling ? 3500 : 0, { hasKey, revision });
 
-  async function act(action:"pause"|"resume"|"missing"|"clear"|"cancel", token?:string) {
-    if (busy || (action==="missing" && (dirty || !hasKey))) return;
+  async function act(action:"pause"|"resume"|"clear"|"cancel", token?:string) {
+    if (busy) return;
     setBusy(true); setError("");
     try {
-      const response = await postStudio({ action, token, revision: action === "missing" ? inventory?.revision : undefined });
-      if (response.status===409) setError(action==="cancel" ? (en?"Job has changed.":"任务状态已更新。") : en?"List changed. Check the new count.":"待生成列表已更新，请核对数量。");
+      const response = await postStudio({ action, token });
+      if (response.status===409) setError(action==="cancel" ? (en?"Job has changed.":"任务状态已更新。") : en?"List changed. Check the new count.":"补图列表已更新，请核对数量。");
       else if (!response.ok) throw new Error();
       await refresh();
     } catch { setError(en?"Could not update jobs. Check the saved settings.":"无法更新任务，请检查已保存的设置。"); }
@@ -78,16 +78,15 @@ export function StudioRecovery({ hasKey, dirty, revision, children }: { hasKey: 
   return <SettingsSubsection id="studio-photos" title={en?"Image creation and group photos":"制图与合影"} className="studio-recovery" meta={inventory && (
     <div className="studio-recovery-counts">
       {inventory.damaged?.length > 0 && <a className="studio-review-link" href={edit(inventory.damaged[0].id)}>{en?"Damaged":"损坏"} <strong>{inventory.damaged.length}</strong></a>}
-      <span>{en?"Ready":"已生成"} <strong>{inventory.ready}</strong></span>
+      <span>{en?"Ready":"已就绪"} <strong>{inventory.ready}</strong></span>
       <div className="studio-pending-group">
-        <span role="status" aria-atomic="true">{en?"Pending":"待生成"} <strong>{inventory.pending.length}</strong></span>
-        {inventory.pending.length>0 && <button type="button" className="btn btn-secondary studio-generate" disabled={!hasKey || busy || dirty || loadFailed} title={dirty ? (en?"Save settings first":"请先保存设置") : !hasKey ? (en?"Save an image key first":"请先配置生图密钥") : undefined} onClick={()=>inventory.pending.length===1 ? act("missing") : setChoosing(true)}>
+        <span role="status" aria-atomic="true">{en?"Missing":"可补图"} <strong>{inventory.pending.length}</strong></span>
+        {inventory.pending.length>0 && <button type="button" className="btn btn-secondary studio-generate" disabled={!hasKey || busy || dirty || loadFailed} title={dirty ? (en?"Save settings first":"请先保存设置") : !hasKey ? (en?"Save an image key first":"请先配置生图密钥") : undefined} onClick={()=>setChoosing(true)}>
           {en?"Generate missing images":"补生成展馆图"}
         </button>}
       </div>
       {inventory.input>0 && <button type="button" className="studio-review-link" onClick={()=>showJobs("input")}>{states.input} <strong>{inventory.input}</strong></button>}
-      {inventory.review>0 ? <button type="button" className="studio-review-link" onClick={()=>showJobs("review")}>{states.review} <strong>{inventory.review}</strong></button>
-        : <span>{states.review} <strong>0</strong></span>}
+      {inventory.review>0 && <button type="button" className="studio-review-link" onClick={()=>showJobs("review")}>{states.review} <strong>{inventory.review}</strong></button>}
       <button type="button" className="btn btn-secondary studio-generate" onClick={()=>showJobs("all")}>
         {en?"View jobs":"查看生成任务"}{inventory.paused ? (en?" · Paused":" · 已暂停") : polling ? " · "+(waiting+running.length) : ""}
       </button>

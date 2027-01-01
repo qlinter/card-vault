@@ -283,6 +283,40 @@ test("AI client requests JSON mode and falls back when a compatible provider rej
   assert.equal(result.finishReason, "stop");
 });
 
+test("billable requests do not retry network failures, rate limits or malformed successes", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  for (const status of [0, 200, 408, 429, 500, 503]) {
+    let calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      if (!status) throw new Error("reply lost");
+      return new Response("malformed reply", { status });
+    };
+    await assert.rejects(requestAiChatText(settings, {
+      messages: [], maxTokens: 16, operation: "识别", compatibilityOnly: true
+    }));
+    assert.equal(calls, 1, "status " + status);
+  }
+});
+
+test("billable mode makes a compatibility retry only for an explicit unsupported parameter", async t => {
+  const originalFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const bodies: Array<Record<string, unknown>> = [];
+  globalThis.fetch = async (_input, init) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    if (bodies.length === 1) return new Response("Unsupported parameter: response_format", { status: 422 });
+    return Response.json({ choices: [{ message: { content: "ok" } }] });
+  };
+  assert.equal(await requestAiChatText(settings, {
+    messages: [], maxTokens: 16, operation: "识别", responseFormat: "json_object", compatibilityOnly: true
+  }), "ok");
+  assert.equal(bodies.length, 2);
+  assert.ok("response_format" in bodies[0]);
+  assert.ok(!("response_format" in bodies[1]));
+});
+
 test("AI client retries transient rate limits before succeeding", async (t) => {
   const originalFetch = globalThis.fetch;
   let attempts = 0;

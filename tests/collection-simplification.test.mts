@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { includeFollowUpTask } from "../lib/collection-review.ts";
-import { restoreCollectionExport, saveCollectionExport } from "../lib/collection-export-state.ts";
+import { restoreCollectionExport, saveCollectionExport } from "../lib/card-export-selection.ts";
 
 test("review follows status tasks and retains handled data reminders without duplicate open gaps", () => {
   for (const kind of ["grading", "listed"] as const) {

@@ -30,7 +30,7 @@ export function CardArchiveFields({ values, card, numberedRef, afterBasicFields 
         </label>
 
         <label className="field">
-          <span>Team</span>
+          <span><UiText text="队伍" /></span>
           <input name="team" defaultValue={pickValue(values?.team, card?.team ?? "")} />
         </label>
 
@@ -51,7 +51,7 @@ export function CardArchiveFields({ values, card, numberedRef, afterBasicFields 
         </label>
 
     {afterBasicFields}
-    <OptionalCardFields title="版本与卡牌属性（可选）" initialOpen={hasOptionalCardData(values, card, ["subsetName", "parallel", "cardNumber", "serialNumber", "serialRange", "autoType", "patchType", "isSerialNumbered", "isAutograph", "isPatch", "isRookie"])}>
+    <OptionalCardFields title="版本与卡牌属性（可选）" initialOpen={hasOptionalCardData(values, card, ["subsetName", "parallel", "cardNumber", "serialNumber", "serialRange", "autoType", "patchType", "isSerialNumbered", "isJerseyMatch", "isAutograph", "isPatch", "isRookie"])}>
         <label className="field">
           <span><UiText text={"子系列"} /></span>
           <input name="subsetName" defaultValue={pickValue(values?.subsetName, card?.subsetName ?? "")} />
@@ -97,6 +97,9 @@ export function CardArchiveFields({ values, card, numberedRef, afterBasicFields 
               defaultChecked={hasSerial || (values?.isSerialNumbered ?? card?.isSerialNumbered ?? false)}
             />{" "}<UiText text={"限量编号卡"} /></span>
         </label>
+          <label className="field">
+            <span><input name="isJerseyMatch" type="checkbox" defaultChecked={values?.isJerseyMatch ?? card?.isJerseyMatch ?? false} /><UiText text="是否同背" /></span>
+          </label>
           <label className="field">
             <span>
               <input name="isAutograph" type="checkbox" defaultChecked={Boolean(pickValue(values?.autoType, card?.autoType ?? "").trim()) || (values?.isAutograph ?? card?.isAutograph ?? false)} /><UiText text={"是否签名卡"} /></span>

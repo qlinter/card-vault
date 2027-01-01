@@ -3,8 +3,33 @@
 import { useEffect } from "react";
 import { NAVIGATION_STATE_KEY, NAVIGATION_TRAIL_KEY, type NavigationTrail } from "@/lib/navigation-history";
 
+// An edit link can be followed before React mounts, so a session log can
+// undercount the real number of entries. Electron exposes the exact stack.
+function browserHistory() {
+  const { navigation } = window as Window & {
+    navigation?: { currentEntry: NavigationHistoryEntry | null; entries(): NavigationHistoryEntry[] };
+  };
+  return navigation?.currentEntry && navigation.currentEntry.index >= 0 ? navigation : null;
+}
+
+export function currentNavigationTrail(): NavigationTrail | null {
+  try {
+    const history = browserHistory();
+    if (history?.currentEntry) {
+      const visits = history.entries().map(({ key, url }) => ({ key, url: url ?? "" }));
+      const current = history.currentEntry.index;
+      if (visits[current]?.key !== history.currentEntry.key) return null;
+      return { visits, current };
+    }
+    const trail = JSON.parse(sessionStorage.getItem(NAVIGATION_TRAIL_KEY) ?? "null") as NavigationTrail | null;
+    const key = window.history.state?.[NAVIGATION_STATE_KEY];
+    return key && trail?.visits?.[trail.current]?.key === key ? trail : null;
+  } catch { return null; }
+}
+
 export function NavigationHistory() {
   useEffect(() => {
+    if (browserHistory()) return;
     const originalPush = window.history.pushState;
     const originalReplace = window.history.replaceState;
     function record(key: string, url: string, replace = false) {

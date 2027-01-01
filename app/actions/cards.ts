@@ -39,16 +39,19 @@ export type CreateCardFormState = {
   expectedVersion?: string;
 };
 
-async function scheduleStudioImage(cardId:string,entry?:StudioEntry,photoId?:string) {
+async function scheduleStudioImage(cardId:string,formData:FormData,entry?:StudioEntry,photoId?:string) {
   if (entry?.mode==="skip") return;
+  const revision = formData.get("studioRevision");
   try {
-    const options={style:entry?.style,frame:entry?.frame,photo:photoId ? {id:photoId} : undefined};
+    const options={style:entry?.style,frame:entry?.frame,photo:photoId ? {id:photoId} : undefined,
+      revision: revision === null ? undefined : String(revision)};
     if (await enqueueStudioImage(cardId,undefined,false,entry?.mode!=="generate",options)) {
       after(runStudioQueue);
-      return true;
+      return "queued";
     }
   }
   catch { console.warn("Studio image pending; generation can be resumed in AI settings."); }
+  if (revision !== null) return "skipped";
 }
 
 export async function createCardFormAction(
@@ -82,7 +85,7 @@ export async function createCardFormAction(
     });
     const {card,usedQueueItemId}=result;
     const scheduled="studioPhotoId" in result && result.studioPhotoId && (rawEntry===null || entry)
-      ? await scheduleStudioImage(card.id,entry,result.studioPhotoId) : false;
+      ? await scheduleStudioImage(card.id,formData,entry,result.studioPhotoId) : undefined;
     let nextQueueItemId: string | undefined;
     if (usedQueueItemId) {
       try {
@@ -98,11 +101,12 @@ export async function createCardFormAction(
     revalidatePath("/cards/new");
     revalidatePath("/collection");
     if (saveIntent === "view") {
-      redirectPath = `/cards/${card.id}?success=created`;
+      redirectPath = `/cards/${card.id}?success=created` + (scheduled === "skipped" ? "&studioSkipped=1" : "");
     } else {
       const params = new URLSearchParams({ success: "created" });
       if (nextQueueItemId) params.set("queue", nextQueueItemId);
-      if (scheduled) params.set("studio",card.id);
+      if (scheduled === "queued") params.set("studio",card.id);
+      if (scheduled === "skipped") params.set("studioSkipped","1");
       redirectPath = `/cards/new?${params.toString()}`;
     }
   } catch (error) {
@@ -221,7 +225,9 @@ export async function updateCardFormAction(cardId: string, _previousState: Creat
       throw error;
     }
 
-    if (nextStudio !== previousStudio) await scheduleStudioImage(cardId);
+    const preference = parseStudioEntry(formData.get("studioEntry"));
+    const scheduled = nextStudio && nextStudio !== previousStudio && preference
+      ? await scheduleStudioImage(cardId, formData, preference) : undefined;
     if (front && imagesToRemove.some(image => image.id === front.id)) await removeStudioFile(previousStudio);
     await Promise.all(imagesToRemove.map((image) => removeCardImageIfExists(image.path)));
 
@@ -230,7 +236,7 @@ export async function updateCardFormAction(cardId: string, _previousState: Creat
     revalidatePath("/showcase");
     revalidatePath(`/showcase/cards/${cardId}`);
     revalidatePath("/portfolio");
-    redirectPath = `/cards/${cardId}?success=updated${returnQuery}`;
+    redirectPath = `/cards/${cardId}?success=updated${returnQuery}` + (scheduled === "skipped" ? "&studioSkipped=1" : "");
   } catch (error) {
     const latest = await prisma.card.findUnique({ where: { id: cardId }, include: { images: true } }).catch(() => null);
     const message = latest && cardEditVersions(latest).version !== expectedVersion

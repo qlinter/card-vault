@@ -1,4 +1,6 @@
 import path from "node:path";
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import sharp from "sharp";
 import type { ExportImage } from "./share-export-types.ts";
 import { normalizeCardImageRotation } from "./card-image-rotation.ts";
@@ -72,7 +74,8 @@ export async function createShareExportImageVariants({
       width: fullInfo.width,
       height: fullInfo.height,
       rotation: 0,
-      sourceRotation
+      sourceRotation,
+      contentHash: createHash("sha256").update(await readFile(fullPath)).digest("hex")
     },
     fileCount
   };

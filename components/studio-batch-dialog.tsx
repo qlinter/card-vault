@@ -26,12 +26,17 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     dialog.current?.showModal();
     const controller = new AbortController();
-    fetchBatch(controller.signal).then(setBatch).catch(() => {
+    fetchBatch(controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      setBatch(result);
+      if (result.cards.length === 1) setSelected(new Set([result.cards[0].id]));
+    }).catch(() => {
       if (!controller.signal.aborted) setError("load");
     });
     return () => controller.abort();
   }, []);
 
+  const single = batch?.cards.length === 1;
   const terms = query.toLowerCase().replaceAll("#","").trim().split(/\s+/);
   const matches = (batch?.cards ?? []).filter(card => {
     if (onlySelected && !selected.has(card.id)) return false;
@@ -78,6 +83,8 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
       if (response.status===409) {
         setBatch(undefined);
         setSelected(new Set());
+        setQuery("");
+        setLimitInput("");
         setOnlySelected(false);
         go(0);
         setBatch(await fetchBatch());
@@ -96,25 +103,26 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
     onClose={onClose} onCancel={event=>{ if (busy) event.preventDefault(); }}>
     <header>
       <strong id="studio-batch-title">{en ? "Generate missing images" : "补生成展馆图"}</strong>
-      {batch && <small>{studioStyleLabel(batch,en)} · {batch.provider==="minimax" ? "MiniMax" : "OpenAI"} · {batch.imageModel}</small>}
+      {batch && <small>{studioStyleLabel(batch,en)} · {batch.reader && batch.reader !== batch.provider ?
+        (batch.reader === "minimax" ? "MiniMax + " : "OpenAI + ") : ""}{batch.provider==="minimax" ? "MiniMax" : "OpenAI"} · {batch.imageModel}</small>}
       <button type="button" className="btn btn-secondary" disabled={busy} onClick={()=>dialog.current?.close()}>{en?"Close":"关闭"}</button>
     </header>
     {error && <p role="alert">{messages[error]}</p>}
     {!batch && !error && <p role="status">{en?"Loading…":"读取中…"}</p>}
     {batch && <>
-      <div className="studio-batch-tools">
+      {!single && <div className="studio-batch-tools">
         <input type="search" value={query} aria-label={search} placeholder={search} disabled={busy}
           onChange={event=>{setQuery(event.target.value); go(0);}} />
         <button type="button" className="btn btn-secondary" disabled={busy || !matches.length || (!clearMatches && remaining===0)}
           onClick={()=>toggle(matches,!clearMatches)}>
           {selectionLabel} · {clearMatches ? included : limited ? remaining : matches.length}
         </button>
-      </div>
+      </div>}
       <div className="studio-batch-options">
-        <label>{en ? "Batch limit" : "本次上限"}
+        {!single && <label>{en ? "Batch limit" : "本次上限"}
           <input type="number" inputMode="numeric" min="1" step="1" value={limitInput} aria-invalid={overLimit}
             placeholder={en ? "Any" : "不限"} disabled={busy} onChange={e=>setLimitInput(e.target.value)} />
-        </label>
+        </label>}
         <label><input type="checkbox" checked={strict} disabled={busy} onChange={e=>setStrict(e.target.checked)} />
           {en ? "Skip unclear fronts" : "首图识别不确定时跳过"}</label>
         <small>{en ? "Inspection, editing and review may be billed separately." : "识别、制图与复核可能分别计费"}</small>
@@ -135,14 +143,14 @@ export function StudioBatchDialog({ onClose }: { onClose: () => void }) {
         </label>)}
       </div>
       <footer>
-        <label><input type="checkbox" checked={onlySelected} disabled={busy || !selected.size}
-          onChange={e=>{setOnlySelected(e.target.checked);setQuery("");go(0);}} />{en?"Selected only":"只看已选"}</label>
+        {!single && <label><input type="checkbox" checked={onlySelected} disabled={busy || !selected.size}
+          onChange={e=>{setOnlySelected(e.target.checked);setQuery("");go(0);}} />{en?"Selected only":"只看已选"}</label>}
         {pages>1 && <div className="studio-page">
           <button type="button" className="btn btn-secondary" disabled={current===0} aria-label={en?"Previous page":"上一页"} onClick={()=>go(current-1)}>‹</button>
           <span>{current+1} / {pages}</span>
           <button type="button" className="btn btn-secondary" disabled={current+1===pages} aria-label={en?"Next page":"下一页"} onClick={()=>go(current+1)}>›</button>
         </div>}
-        <button type="button" className="btn" disabled={busy || !selected.size || overLimit} onClick={submit}>
+        <button type="button" className="btn btn-primary" disabled={busy || !selected.size || overLimit} onClick={submit}>
           {en?"Queue selected":"加入队列"} · {selected.size}
         </button>
       </footer>

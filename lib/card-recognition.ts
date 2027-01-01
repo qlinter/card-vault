@@ -1,7 +1,7 @@
-import type { ActiveAiSettings } from "./ai-settings.ts";
+import { maxRecognitionImages } from "./card-image-limits.js";
 import { ensureAiSettings } from "./ai-settings.ts";
 import { requestAiChatText } from "./ai-chat-client.ts";
-import { extractJsonRecord, safeText } from "./ai-response-parsing.ts";
+import { extractJsonRecord } from "./ai-response-parsing.ts";
 import {
   cardRecognitionFields,
   normalizeCardRecognitionResult,
@@ -19,31 +19,11 @@ function buildRecognitionPrompt(): string {
   ].join("\n");
 }
 
-async function repairRecognitionJson(
-  settings: ActiveAiSettings,
-  rawText: string,
-  signal?: AbortSignal
-): Promise<CardRecognitionResult> {
-  const content = await requestAiChatText(settings, {
-    messages: [{
-      role: "user",
-      content: [
-        "将以下球星卡识别结果修复为严格 JSON。只输出 {fields, confidence}，字段和置信度规则与原结果一致，不要解释。",
-        safeText(rawText).slice(0, 5000)
-      ].join("\n\n")
-    }],
-    maxTokens: 900,
-    temperature: 0,
-    operation: "识别结果修复", signal
-  });
-  return normalizeCardRecognitionResult(extractJsonRecord(content));
-}
-
 export async function recognizeCardImages(images: Array<{
   mimeType: string;
   buffer: Buffer;
 }>, signal?: AbortSignal): Promise<CardRecognitionResult> {
-  if (images.length < 1 || images.length > 2) {
+  if (images.length < 1 || images.length > maxRecognitionImages) {
     throw new Error("请选择 1 到 2 张图片用于 AI 识别。");
   }
   const settings = ensureAiSettings();
@@ -63,6 +43,7 @@ export async function recognizeCardImages(images: Array<{
     maxTokens: 1100,
     temperature: 0,
     operation: "识别",
+    compatibilityOnly: true,
     timeoutMs: 90000, signal
   });
   let result: CardRecognitionResult;
@@ -70,7 +51,7 @@ export async function recognizeCardImages(images: Array<{
     result = normalizeCardRecognitionResult(extractJsonRecord(content));
   } catch {
     signal?.throwIfAborted();
-    result = await repairRecognitionJson(settings, content, signal);
+    throw new Error("识别结果格式无效，未自动重试。请核对后重新识别。");
   }
   if (Object.keys(result.suggestion).length < 1) {
     throw new Error("AI 未返回可用的识别字段，请调整图片后重试。");

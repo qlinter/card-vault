@@ -6,8 +6,7 @@ import type {
 export const cardEntryQueuePairingModes = ["pairs", "single"] as const;
 export type CardEntryQueuePairingMode = (typeof cardEntryQueuePairingModes)[number];
 
-export const maxCardEntryBatchImages = 20;
-export const maxCardEntryBatchBytes = 100 * 1024 * 1024;
+export { maxCardEntryBatchImages, maxCardEntryBatchBytes } from "./card-image-limits.js";
 export const maxCardEntryQueueItemsShown = 40;
 
 export type CardEntryQueueImageSummary = {

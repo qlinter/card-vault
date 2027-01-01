@@ -32,6 +32,7 @@ async function mockDesktop(page, emptyBackup = false) {
 }
 
 async function loadMapping(page) {
+  if (!await page.locator("#data-import[open]").count()) await page.locator("#data-import > summary").click();
   await page.locator('input[type="file"]').setInputFiles({
     name: "settings-layout.csv", mimeType: "text/csv",
     buffer: Buffer.from("playerName,Long external spreadsheet column for collection display notes,cardTitle,grade\nLayout Player,A long preview value with enough detail to wrap naturally across several lines,Collection Card,10\n")
@@ -57,37 +58,42 @@ async function expectContained(page) {
 
 async function expectUniformButtons(page) {
   await page.mouse.move(0, 0);
-  await expect.poll(() => page.locator(".settings-surface .btn").evaluateAll(buttons => [...new Set(buttons.filter(button => button.checkVisibility()).map(button => {
+  // Backup is the single highlighted daily action. Secondary tools share one style.
+  const primary = page.locator(".settings-surface .btn-primary:visible");
+  await expect(primary).toHaveCount(1);
+  await expect(primary).toHaveText(/^(一键备份|Create Backup)$/);
+  const primaryFill = await primary.evaluate(button => getComputedStyle(button).backgroundColor);
+  await expect(page.locator(".backup-actions .btn-secondary")).not.toHaveCSS("background-color", primaryFill);
+  await expect.poll(() => page.locator(".settings-surface .btn:not(.btn-primary)").evaluateAll(buttons => [...new Set(buttons.filter(button => button.checkVisibility()).map(button => {
     const style = getComputedStyle(button);
     return JSON.stringify([style.backgroundColor, style.color, style.borderColor, style.boxShadow]);
   }))])).toHaveLength(1);
 }
 
-test("Data uses the same three visible subsections in Settings and on its own page", async ({ page }) => {
+test("Data keeps daily actions visible and exposes the same three tools in Settings and standalone", async ({ page }) => {
   await mockDesktop(page, true);
   for (const route of ["/settings#data-settings", "/settings/data"]) {
     await page.goto(route, { waitUntil: "networkidle" });
     const sections = page.locator(".data-subsections");
-    const headings = sections.locator(":scope > section > header h3");
-    await expect(headings).toHaveText(["备份与恢复", "维护", "导入与导出"]);
-    await expect(sections.locator(":scope > section > button[aria-expanded]")).toHaveCount(0);
+    const headings = sections.locator(".data-tool > summary strong");
+    await expect(headings).toHaveText(["导入表格", "导出表格", "存储与检查"]);
+    await expect(sections.locator(".data-tool[open]")).toHaveCount(0);
+    await expect(sections.locator("button:visible")).toHaveText(["从备份恢复", "一键备份"]);
     for (const width of [1440, 390, 320]) {
       await page.setViewportSize({ width, height: 900 });
       const typography = await headings.evaluateAll(nodes => nodes.map(el => getComputedStyle(el).font));
       expect(new Set(typography).size).toBe(1);
       await expectContained(page);
-      const geometry = await sections.locator("#data-transfer").evaluate(root => {
-        const rect = selector => root.querySelector(selector).getBoundingClientRect();
-        const file = rect('input[type="file"]'), title = rect(".transfer-block h4"), heading = rect(".transfer-heading");
-        return {
-          left: [title.left, rect(".transfer-heading h4").left, rect(".export-public input").left].map(x => x - file.left),
-          right: [rect(".scope-navigation-link").right, rect("button[value=xlsx]").right].map(x => x - file.right),
-          gaps: [file.top - title.bottom, rect(".transfer-export-controls").top - heading.bottom]
-        };
-      });
-      expect([...geometry.left, ...geometry.right].every(delta => Math.abs(delta) < 1)).toBe(true);
-      expect(geometry.gaps[0]).toBeGreaterThan(0);
-      expect(Math.abs(geometry.gaps[0] - geometry.gaps[1])).toBeLessThan(1);
+      const sides = await headings.evaluateAll(nodes => nodes.map(el => el.getBoundingClientRect().left));
+      expect(Math.max(...sides) - Math.min(...sides)).toBeLessThan(1);
+      for (const row of await sections.locator(".data-tool").all()) {
+        const toggle = row.locator(":scope > summary");
+        await toggle.click();
+        await expect(row.locator(".data-tool-content")).toBeVisible();
+        await expectContained(page);
+        await toggle.press("Enter");
+        await expect(row.locator(".data-tool-content")).toBeHidden();
+      }
       if (route.includes("#") && width !== 320) {
         await sections.screenshot({ path: `logs/data-sections-${width}.png`, style: ".topbar { visibility: hidden; }" });
       }
@@ -100,9 +106,11 @@ test("backup shows its empty state and import selections retain their state", as
   await page.setViewportSize({ width: 1100, height: 760 });
   await page.goto("/settings#data-settings", { waitUntil: "networkidle" });
   const backup = page.locator(".backup-settings");
-  await expect(backup.getByRole("button")).toHaveText(["设置备份路径", "一键备份", "选择备份复检", "备份恢复"]);
+  await expect(backup.getByRole("button")).toHaveText(["从备份恢复", "一键备份"]);
+  await expect(page.getByRole("button", {name:"设置备份路径"})).toHaveCount(0);
+  await expect(page.locator(".backup-actions .btn-primary")).toHaveText("一键备份");
   const buttonColors = await backup.getByRole("button").evaluateAll(buttons => buttons.map(button => { const style = getComputedStyle(button); return [style.backgroundColor, style.color, style.borderColor]; }));
-  for (const colors of buttonColors.slice(1)) expect(colors).toEqual(buttonColors[0]);
+  expect(buttonColors[0]).not.toEqual(buttonColors[1]);
   await expect(backup.locator("input, select")).toHaveCount(0);
   await expect(backup.getByRole("status")).toHaveText("当前收藏库尚无成功备份记录。");
   await expect(backup).not.toContainText("自动备份");
@@ -132,6 +140,7 @@ test("expanded settings fit all themes, both languages and desktop window sizes"
     await page.locator(".ai-settings-panel > button").click();
     await page.locator(".settings-help-toggle").click();
     await page.locator(".settings-help-actions button").click();
+    await page.locator("#data-maintenance > summary").click();
     await page.getByRole("button", { name: /^(检查数据健康|Check Data Health)$/ }).click();
     await page.locator(".orphan-cleanup-panel summary").click();
     await loadMapping(page);

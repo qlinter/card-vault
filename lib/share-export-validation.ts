@@ -19,6 +19,7 @@ export type ShareExportValidation = {
 };
 
 const forbiddenExportKeys = new Set([
+  "visibility", "tags", "transactions", "valuations", "expenses", "historycurrency",
   "purchaseprice",
   "gradingfee",
   "totalinvested",

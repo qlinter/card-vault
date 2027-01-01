@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PageHeading, PageBack } from "./page-heading";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useLanguage } from "./language-provider";
@@ -46,7 +47,7 @@ export function CollectionRecapEditor({ initial }: { initial: Initial }) {
     } catch (error) { if (!controller.signal.aborted) setMessage(error instanceof Error ? error.message : "回顾图片生成失败，请重试。"); } finally { if (!controller.signal.aborted) setExporting(false); }
   }
   return <div className="page recap-page">
-    <h1 className="sr-only">{t("收藏回顾")}</h1>
+    <PageHeading title="收藏回顾" actions={<PageBack href={`/portfolio?${new URLSearchParams(Object.entries(spec.scope).filter((entry): entry is [string, string] => Boolean(entry[1])))}`} label="返回统计" />} />
     <section className="recap-panel">
       <form className="recap-filters" onSubmit={event => { event.preventDefault(); switchPeriod(event.currentTarget); }} onChange={event => switchPeriod(event.currentTarget, event.target instanceof HTMLInputElement && event.target.name === "recapYear" ? 350 : 0)} aria-busy={switching}>
         {Object.entries(spec.scope).map(([key, value]) => value ? <input key={key} type="hidden" name={key} value={value} /> : null)}
@@ -54,7 +55,6 @@ export function CollectionRecapEditor({ initial }: { initial: Initial }) {
         <label>{t("月份")}<select aria-label={t("月份")} name="recapMonth" defaultValue={spec.month ?? ""}><option value="">{t("全年")}</option>{Array.from({ length: 12 }, (_, index) => <option key={index} value={index + 1}>{index + 1}</option>)}</select></label>
         <label>{t("回顾口径")}<select aria-label={t("回顾口径")} name="recapBasis" defaultValue={spec.basis}><option value="purchase">{t("取得回顾")}</option><option value="outgoing">{t("转出回顾")}</option><option value="entry">{t("录入回顾")}</option></select></label>
         {scope.isFiltered ? <Link href={`/portfolio/recap?${recapQuery({ ...spec, scope: {} })}`}>{t("切换全部收藏")}</Link> : null}
-        <Link href={`/portfolio?${new URLSearchParams(Object.entries(spec.scope).filter((entry): entry is [string, string] => Boolean(entry[1])))}`} className="scope-navigation-link recap-return">{t("返回统计")}</Link>
       </form>
       <p className="recap-muted">{t(scope.isFiltered ? "当前范围：已筛选" : "当前范围：全部收藏")}{scope.criteria.map(item => ` · ${t(item.label)}: ${t(item.value)}`).join("")}</p>
       {summary.missingPurchases ? <p className="recap-muted">{t("范围内 {0} 个档案没有取得记录，未纳入取得回顾。").replace("{0}", String(summary.missingPurchases))}</p> : null}

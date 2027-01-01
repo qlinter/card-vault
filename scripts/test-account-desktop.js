@@ -59,7 +59,8 @@ async function main() {
         item.once("done", (_done, state) => { globalThis.accountDownloadState = state; });
       });
     }, csvPath);
-    await page.getByRole("button", { name: "CSV", exact: true }).click();
+    await page.getByRole("combobox", { name: "文件格式" }).selectOption("csv");
+    await page.getByRole("button", { name: /^导出(当前结果|选中卡牌)$/ }).click();
     await expect.poll(() => app.evaluate(() => globalThis.accountDownloadState), { timeout: 30000 }).toBe("completed");
     assert.ok(fs.readFileSync(csvPath, "utf8").includes("Desktop Protected Card"));
     await page.goto(origin);

@@ -15,20 +15,20 @@ test("late studio failures cannot replace a more recent inventory", async ({ pag
   });
   await page.goto("/settings?section=ai#ai-settings");
   const panel = page.locator("#studio-photos");
-  await expect(panel).toContainText("已生成 1");
+  await expect(panel).toContainText("已就绪 1");
   await page.evaluate(() => {
     window.holdNextInventory = true;
     window.dispatchEvent(new Event("focus"));
     window.readyCount = 8;
     window.dispatchEvent(new Event("focus"));
   });
-  await expect(panel).toContainText("已生成 8");
+  await expect(panel).toContainText("已就绪 8");
   await page.evaluate(async () => {
     window.failOldRead();
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   });
   await expect(panel).not.toContainText("任务读取失败");
-  await expect(panel).toContainText("已生成 8");
+  await expect(panel).toContainText("已就绪 8");
 });
 
 test("studio configuration keeps model lookup separate from paid generation and chat credentials", async ({ page }) => {
@@ -49,9 +49,11 @@ test("studio configuration keeps model lookup separate from paid generation and 
     const models = body.provider==="openai" ? ["gpt-image-1.5","gpt-image-2"] : ["MiniMax-H3-Image-Highspeed"];
     await route.fulfill({ json: { result: "ready", models: body.action==="models" ? models : undefined, readerModels:["reader-1","reader-2"] } });
   });
+  await page.route("**/api/studio?batch=1", route=>route.fulfill({json:{revision:"fixture-revision",style:"classic",provider:"openai",
+    cards:[{id:"fixture",path:"/media/ui-card-1.webp",player:"Only missing card",title:"Single",number:"17",serial:"",rotation:0}]}}));
   await page.route("**/api/studio", async route => {
     if (route.request().method() === "POST") {
-      expect(route.request().postDataJSON()).toEqual({ action:"missing", revision:"fixture-revision" });
+      expect(route.request().postDataJSON()).toEqual({ action:"selected", ids:["fixture"], revision:"fixture-revision" });
       generation++;
     }
     await route.fulfill({ json: { revision:"fixture-revision", ready: generation, pending: generation ? [] : ["fixture"], missingFront: 0 } });
@@ -59,9 +61,9 @@ test("studio configuration keeps model lookup separate from paid generation and 
   await page.goto("/settings?section=ai#ai-settings");
   const panel = page.locator(".studio-configuration");
   await expect(panel.getByLabel("密钥来源")).toHaveValue("openai");
-  await expect(panel.getByLabel("图片模型")).toHaveValue("gpt-image-2");
+  await expect(panel.getByLabel("图片模型")).toHaveCount(0);
   const actions = panel.locator(".ai-actions button");
-  await expect(actions).toHaveText(["测试连接","读取模型","保存设置"]);
+  await expect(actions).toHaveText(["测试连接","保存设置"]);
   await actions.first().click();
   await expect(panel.getByText("连接测试通过。")).toBeVisible();
   expect(checks).toEqual([{action:"test",provider:"openai",source:"openai"}]);
@@ -76,16 +78,17 @@ test("studio configuration keeps model lookup separate from paid generation and 
   await panel.getByLabel("密钥来源").selectOption("independent");
   await expect(panel.getByLabel("生图专用密钥")).toHaveValue("");
   await panel.getByLabel("生图专用密钥").fill("fixture-studio");
+  const advanced=panel.locator(".cv-routes");
+  await advanced.locator(".cv-advanced-toggle").click();
+  await expect(actions).toHaveText(["测试连接","读取模型","保存设置"]);
   await actions.nth(1).click();
   await expect(panel.getByText("已读取 2 个读图模型、2 个生图模型。")).toBeVisible();
   expect(checks[1]).toEqual({action:"models",provider:"openai",source:"independent",key:"fixture-studio"});
   await expect(panel.getByLabel("图片模型",{exact:true})).toHaveValue("gpt-image-2");
-  const advanced=panel.locator(".cv-routes");
-  await advanced.locator(".cv-advanced-toggle").click();
+
   await expect(advanced.getByLabel("读图模型").locator("option[value=reader-1]")).toHaveCount(1);
   await expect(advanced.getByLabel("生图模型").locator('option[value="gpt-image-2"]')).toHaveCount(1);
   await expect(advanced.getByLabel("读图模型").locator('option[value="gpt-image-2"]')).toHaveCount(0);
-  await advanced.locator(".cv-advanced-toggle").click();
   await panel.getByLabel("选择图片模型").selectOption("gpt-image-1.5");
   await expect(panel.getByLabel("图片模型",{exact:true})).toHaveValue("gpt-image-1.5");
   expect(await page.evaluate(()=>window.__studioDraft)).toBeUndefined();
@@ -128,9 +131,19 @@ test("studio configuration keeps model lookup separate from paid generation and 
   expect(checks).toHaveLength(2);
   expect(generation).toBe(0);
   const pending = page.locator(".studio-pending-group");
-  await expect(pending.getByRole("status")).toHaveText("待生成 1");
+  await expect(pending.getByRole("status")).toHaveText("可补图 1");
   await pending.getByRole("button",{name:"补生成展馆图"}).click();
-  await expect(pending.getByRole("status")).toHaveText("待生成 0");
+  const one = page.locator(".studio-batch");
+  await expect(one).toContainText("Only missing card");
+  await expect(one).toContainText("可能分别计费");
+  await expect(one.getByRole("searchbox")).toHaveCount(0);
+  expect(generation).toBe(0);
+  await one.getByRole("button",{name:"关闭"}).click();
+  await expect(one).toHaveCount(0);
+  expect(generation).toBe(0);
+  await pending.getByRole("button",{name:"补生成展馆图"}).click();
+  await one.getByRole("button",{name:"加入队列 · 1"}).click();
+  await expect(pending.getByRole("status")).toHaveText("可补图 0");
   await expect(pending.getByRole("button")).toHaveCount(0);
   expect(generation).toBe(1);
   await page.getByRole("button",{name:"查看生成任务"}).click();
@@ -153,6 +166,7 @@ test("studio configuration keeps model lookup separate from paid generation and 
   await panel.getByLabel("酒红").check();
   await expect(samples.nth(1)).toHaveAttribute("src","/studio-style/sample-archive-wine.jpg");
   await panel.getByLabel("生图服务").selectOption("minimax");
+  await advanced.locator(".cv-advanced-toggle").click();
   await panel.getByLabel("图片模型").selectOption("MiniMax-H3-Image-Highspeed");
   await panel.getByLabel("自动生成展馆图").uncheck();
   await panel.getByLabel("密钥来源").selectOption("independent");

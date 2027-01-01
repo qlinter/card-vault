@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { resolveDbPath, resolveShareBackgroundsDir, resolveShareCoversDir, resolveThumbnailsDir, resolveUploadsDir } = require("../../lib/storage-paths-core.js");
 const { isSubPath, loadJson, pathsEqual, saveJson } = require("./file-utils");
+const { physicalPath, overlaps, rejectBackupCopy } = require("./directory-guards");
 const { ensureDataLayout: prepareLayout } = require("./layout");
 
 function createStorageConfig({ appDataRoot, projectRoot }) {
@@ -35,11 +36,16 @@ function createStorageConfig({ appDataRoot, projectRoot }) {
     try { saveJson(lastPathsPath, { dataDir: current.dataDir, backupDir: current.backupDir }); }
     catch { /* The main configuration was saved. */ }
   }
-  const validateDataDir = (directory) => {
-    if (pathsEqual(directory, appDataRoot) || isSubPath(directory, appDataRoot)) throw new Error("收藏目录不能包含应用配置目录，请选择独立的数据文件夹，以免备份或恢复改动账户。");
+  const validateDataDir = (directory, current = false) => {
+    const canonical = physicalPath(directory), root = physicalPath(appDataRoot);
+    if (pathsEqual(canonical, root) || isSubPath(canonical, root)) throw new Error("收藏目录不能包含应用配置目录，请选择独立的数据文件夹，以免备份或恢复改动账户。");
+    rejectBackupCopy(canonical, current);
+    // Legacy settings may use the drive root for backups. Keep the current
+    // library readable so its owner can select a new, disjoint backup folder.
+    if (!current && overlaps(canonical, getBackupDir())) throw new Error("收藏目录与备份目录不能相同或互相包含，请选择独立的工作目录。");
     return directory;
   };
-  const getDataDir = () => validateDataDir(loadStorageConfig().dataDir || defaultDirectory);
+  const getDataDir = () => validateDataDir(loadStorageConfig().dataDir || defaultDirectory, true);
   const getBackupDir = () => loadStorageConfig().backupDir || path.join(appDataRoot, "backups");
   const getUploadsDir = () => resolveUploadsDir(projectRoot, { CARD_VAULT_DATA_DIR: getDataDir() });
   const getThumbnailsDir = () => resolveThumbnailsDir(projectRoot, { CARD_VAULT_DATA_DIR: getDataDir() });
@@ -49,17 +55,20 @@ function createStorageConfig({ appDataRoot, projectRoot }) {
   function ensureDataLayout(directory, options) {
     // Only new default profiles are initialized without an existing database.
     // Give the restore journal a chance to recover a temporarily missing database first.
-    const selected = !pathsEqual(directory, defaultDirectory) && pathsEqual(directory, getDataDir());
+    const active = pathsEqual(directory, getDataDir());
+    if (!active) validateDataDir(directory);
+    const selected = !pathsEqual(directory, defaultDirectory) && active;
     return prepareLayout(directory, selected ? { ...options, requiredDatabase: getDbPath() } : options);
   }
   const getEnv = () => ({ CARD_VAULT_DATA_DIR: getDataDir(), CARD_VAULT_DB_PATH: getDbPath(), CARD_VAULT_STORAGE_CONFIG_PATH: storageConfigPath });
   const saveStorageConfig = dataDir => saveSettings({ dataDir: validateDataDir(dataDir) });
-  const saveBackupConfig = backupDir => saveSettings({ backupDir });
+  const saveBackupConfig = backupDir => { validateBackupDir(backupDir); saveSettings({ backupDir }); };
   const saveBackupResult = lastBackup => saveSettings({ lastBackup });
   const validateBackupDir = (backupDir) => {
     const dataDir = path.resolve(getDataDir());
     const resolvedBackupDir = path.resolve(backupDir);
-    if (pathsEqual(dataDir, resolvedBackupDir) || isSubPath(dataDir, resolvedBackupDir)) throw new Error("Backup path cannot be inside the current data folder.");
+    if (overlaps(dataDir, resolvedBackupDir)) throw new Error("收藏目录与备份目录不能相同或互相包含，请选择独立的备份目录。");
+    rejectBackupCopy(resolvedBackupDir);
   };
   return { storageConfigPath, loadStorageConfig, getDataDir, getBackupDir, getUploadsDir, getThumbnailsDir, getShareCoversDir, getShareBackgroundsDir, getDbPath, getEnv, saveStorageConfig, saveBackupConfig, saveBackupResult, validateDataDir, validateBackupDir, ensureDataLayout };
 }

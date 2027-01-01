@@ -22,6 +22,7 @@ export const portfolioAnalysisCardSelect = Prisma.validator<Prisma.CardSelect>()
   parallel: true,
   cardNumber: true,
   isSerialNumbered: true,
+  isJerseyMatch: true,
   serialNumber: true,
   serialRange: true,
   collectionStatus: true,

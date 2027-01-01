@@ -302,13 +302,12 @@ async function main() {
       "robots.txt",
       "publish-manifest.json",
       "CHECK-REPORT.md",
-      "EXPORT-DIFF.md",
       "README-Cloudflare-Drop.md",
       "cards/e2e-e2e.html",
       "sections/page-1.html",
       "subjects/e2e.html",
-      "assets/images/1-1-e2e-card.webp",
-      "assets/images/1-1-e2e-card-thumb.webp"
+      "assets/images/1-1-photo.webp",
+      "assets/images/1-1-photo-thumb.webp"
     ]) {
       if (!fs.existsSync(path.join(exportFolder, relativePath))) {
         throw new Error(`Cloudflare export is missing ${relativePath}.`);
@@ -332,7 +331,11 @@ async function main() {
       throw new Error("Cloudflare export manifest unexpectedly retains URL or claim data.");
     }
     assertIncludes(fs.readFileSync(path.join(exportFolder, "CHECK-REPORT.md"), "utf8"), "结果：通过", "发布前检查报告");
-    assertIncludes(fs.readFileSync(path.join(exportFolder, "EXPORT-DIFF.md"), "utf8"), "首次导出，无历史版本", "版本差异报告");
+    const diffPath = new URL(exportLocation,baseUrl).searchParams.get("diff");
+    if (fs.existsSync(path.join(exportFolder,"EXPORT-DIFF.md")) || path.dirname(diffPath) !== path.join(dataDir,"export-reports")) {
+      throw new Error("Detailed comparison must stay local.");
+    }
+    assertIncludes(fs.readFileSync(diffPath, "utf8"), "首次导出，无历史版本", "版本差异报告");
     const exportedData = JSON.parse(fs.readFileSync(path.join(exportFolder, "assets", "data.json"), "utf8"));
     if (exportedData.cards[0]?.images[0]?.sourceRotation !== 90 || exportedData.cards[0]?.images[0]?.rotation !== 0) {
       throw new Error("Cloudflare export did not apply the persisted card-image rotation.");

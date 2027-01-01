@@ -1,3 +1,4 @@
+import { storedQuantity } from "./card-quantity.ts";
 import { localBusinessDay } from "./financial-business-day.ts";
 import "server-only";
 import type { CardFormValues } from "./card-form-values";
@@ -98,7 +99,7 @@ export async function createInitialFinancialHistory(
   await transaction.card.update({
     where: { id: cardId },
     data: {
-      ...(history.transactions.length ? { holdingQuantity: calculatePositions(history)[0]?.remainingQuantity ?? 0 } : {}),
+      ...(history.transactions.length ? { holdingQuantity: storedQuantity(calculatePositions(history)[0]?.remainingQuantity ?? 0) } : {}),
       ...(addedRecords ? { collectionStatus: resolvePositionCollectionStatus(values.collectionStatus, history) } : {})
     }
   });

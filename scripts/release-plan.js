@@ -5,10 +5,18 @@ const { createHash } = require("node:crypto");
 const { sourceDirectories, rootModules } = require("./project-sources");
 
 function releasePlan(args) {
-  const allowed = new Set(["--package-only", "--plan"]);
+  const allowed = new Set(["--package-only", "--from-quality", "--plan"]);
   for (const arg of args) if (!allowed.has(arg)) throw new Error(`Unknown release option: ${arg}`);
   const packageOnly = args.includes("--package-only");
-  return { mode: packageOnly ? "package-only" : "full", checks: packageOnly ? "skipped" : "required", build: "required", runtimeTests: packageOnly ? "skipped" : "required", artifactVerification: "required" };
+  const fromQuality = args.includes("--from-quality");
+  if (packageOnly && fromQuality) throw new Error("Choose one Windows release mode.");
+  return {
+    mode: packageOnly ? "package-only" : fromQuality ? "from-quality" : "full",
+    checks: packageOnly ? "skipped" : fromQuality ? "github" : "required",
+    build: "required",
+    runtimeTests: packageOnly ? "skipped" : "required",
+    artifactVerification: "required"
+  };
 }
 
 function windowsReleasePaths(root, version) {
@@ -53,6 +61,10 @@ function verifiedQualityRun(commit, run) {
   if (!run || run.headSha !== commit || run.status !== "completed" || run.conclusion !== "success") {
     throw new Error("当前提交的 GitHub Quality 检查尚未通过。");
   }
+  const job = run.jobs?.find(item => item.name === "release-check");
+  if (job?.status !== "completed" || job.conclusion !== "success") {
+    throw new Error("GitHub Quality 的 release-check 任务尚未通过。");
+  }
   return { headSha: run.headSha, url: run.url, conclusion: run.conclusion };
 }
 
@@ -74,7 +86,8 @@ function releaseManifest(root, plan, versions, { signingMode, artifacts, githubQ
     node: process.version, dependencyVersions: versions, mode: plan.mode, signingMode,
     validation: {
       githubQuality,
-      sourceChecks: plan.checks === "required" ? "passed" : "skipped",
+      sourceChecks: plan.checks === "skipped" ? "skipped" : "passed",
+      sourceChecksLocation: plan.checks === "github" ? "github" : plan.checks === "required" ? "local" : null,
       productionBuild: "passed",
       packagedRuntimeTests: plan.runtimeTests === "required" ? "passed" : "skipped",
       artifactVerification: "passed"

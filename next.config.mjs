@@ -5,7 +5,8 @@ const nextConfig = {
   // Load ExcelJS in Node so its optional S3 reader stays lazy for local files.
   serverExternalPackages: ["exceljs"],
   experimental: {
-    proxyClientMaxBodySize: imageLimits.maxCardImageRequestBytes,
+    // Leave room for the streaming route to return its own 413 before proxy truncation.
+    proxyClientMaxBodySize: imageLimits.maxBatchRequestBytes + 1024 * 1024,
     cpus: 1,
     serverActions: {
       bodySizeLimit: imageLimits.maxCardImageRequestBytes

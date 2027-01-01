@@ -22,8 +22,8 @@ function completeSection(section: PortfolioAnalysisSection, fallback: PortfolioA
  * AI providers occasionally return a structurally valid but content-light report.
  * Preserve substantive AI conclusions and fill only omitted dimensions from local statistics.
  */
-export function completePortfolioAnalysis(analysis: PortfolioAnalysis, snapshot: PortfolioSnapshot): PortfolioAnalysis {
-  const fallback = buildFallbackPortfolioAnalysis(snapshot);
+export function completePortfolioAnalysis(analysis: PortfolioAnalysis, snapshot: PortfolioSnapshot, en = false): PortfolioAnalysis {
+  const fallback = buildFallbackPortfolioAnalysis(snapshot, en);
   return {
     ...analysis,
     scorecard: Object.fromEntries(portfolioScorecardKeys.map((key) => [

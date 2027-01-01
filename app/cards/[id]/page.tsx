@@ -8,6 +8,7 @@ import { CardImageExport } from "@/components/card-image-export";
 import { StudioAlbumButton } from "@/components/studio-album-editor";
 import { collectionStatusText } from "@/lib/card-domain";
 import { UiText } from "@/components/ui-text";
+import { PageHeading } from "@/components/page-heading";
 import { BackButton } from "@/components/back-button";
 import { CardFinancialHistory } from "@/components/card-financial-history";
 import { CardDetailGallery } from "@/components/card-detail-gallery";
@@ -52,7 +53,6 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
   const success = resolveSuccessMessage(toScalar(query.success), cardSuccessMessages, { passthroughUnknown: true });
   const error = toScalar(query.error);
   const returnTo = normalizeReturnTo(toScalar(query.returnTo));
-  const returnHref = returnTo ?? "/";
 
   const card = await prisma.card.findUnique({
     where: { id },
@@ -79,19 +79,17 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
 
   return (
     <div className="page card-detail-page">
-      <div className="title-row">
-        <div>
-          <h1 className="h1">{card.playerName}</h1>
-          <p className="muted">{card.cardTitle}</p>
-        </div>
-        <div className="card-detail-actions">
-          <BackButton href={returnHref} />
-          <a href={editHref} className="btn btn-secondary"><UiText text={"编辑"} /></a>
-          <a href={`/cards/${card.id}/delete`} className="btn btn-danger"><UiText text={"删除"} /></a>
-        </div>
-      </div>
+      <PageHeading title={<>{card.playerName}</>} subtitle={card.cardTitle}
+        actions={<>
+          <BackButton returnTo={returnTo} className="page-back" />
+          <a href={editHref} className="btn btn-secondary"><UiText text="编辑" /></a>
+          <a href={`/cards/${card.id}/delete`} className="btn btn-danger"><UiText text="删除" /></a>
+        </>} />
 
       {success ? <p className="note-ok"><UiText text={success} /></p> : null}
+      {success && toScalar(query.studioSkipped) === "1" && !activity && !studioReady && <p role="status" className="note-error">
+        <UiText text="展馆图未排队。请在编辑页核对生图设置。" />
+      </p>}
       {error ? <p className="note-error"><UiText text={error} /></p> : null}
 
       <div className={card.images.length ? "details archive-overview" : "archive-overview"}>
@@ -114,9 +112,10 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
             </dl>
           </header>
           <CardFacts entries={[
-            ["运动类型", card.sport], ["Team", card.team], ["年份", card.year], ["品牌", card.brand],
+            ["运动类型", card.sport], ["队伍", card.team], ["年份", card.year], ["品牌", card.brand],
             ["产品线", card.productLine], ["子系列", card.subsetName], ["平行版本", card.parallel],
-            ["卡号", card.cardNumber], ["编号", card.serialNumber], ["编号范围", card.serialRange]
+            ["卡号", card.cardNumber], ["编号", card.serialNumber], ["编号范围", card.serialRange],
+            ["是否同背", <UiText text={card.isJerseyMatch ? "同背" : "非同背"} />]
           ]} />
           <CardFacts entries={[
             ["评级机构", card.gradingCompany], ["评级", card.grade], ["证书号", card.certNumber],
@@ -128,7 +127,7 @@ export default async function CardDetailPage({ params, searchParams }: DetailPro
             ["标签", tags.length ? <ul className="archive-terms">{tags.map((tag, index) => <li key={index}>{tag}</li>)}</ul> : null]
           ]} />
           <CardFacts entries={[
-            ["AI 展馆图", activity ? <StudioActivity id={id} initial={activity} href={studioHref}/> : card.images.length > 0 ? <a href={studioHref}><UiText text={studioReady ? "已生成" : "待生成"} /></a> : null],
+            ["展馆图", activity ? <StudioActivity id={id} initial={activity} href={studioHref}/> : card.images.length > 0 ? <a href={studioHref}><UiText text={studioReady ? "已就绪" : "上传或生成"} /></a> : null],
             ["公开状态", <UiText text={visibilityText(card.visibility)} />]
           ]} />
           {card.images.length === 0 && <div className="cv-toolbar">

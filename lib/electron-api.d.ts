@@ -11,6 +11,7 @@ type DesktopDataHealth = {
   databasePath: string;
   integrity: string;
   counts: { cards: number; images: number; queueItems: number; shares: number; shareCovers: number; shareBackgrounds: number };
+  repairableDraftIds?: string[];
   missingFiles: DesktopMediaFile[];
   damagedFiles: DesktopMediaFile[];
   invalidFiles: DesktopMediaFile[];

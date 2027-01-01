@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { withUiDatabase } from "./database-fixture.mjs";
 
 const routes = ["/", "/cards/new", "/cards/ui-card-1", "/cards/ui-card-1/edit", "/portfolio", "/portfolio?tab=trends", "/portfolio?tab=structure", "/portfolio?tab=details", "/portfolio/recap", "/showcase", "/showcase/cards/ui-card-1", "/shares", "/shares/new", "/settings", "/settings/data", "/settings/guide", "/settings/finance-rules", "/collection"];
-const family = 'Arial, "Microsoft YaHei", sans-serif';
+const family = '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif';
 
 for (const locale of ["zh-CN", "en"]) test(`shared typography, buttons and fields agree across application pages (${locale})`, async ({ page, context }) => {
   test.setTimeout(120000);
@@ -16,12 +16,12 @@ for (const locale of ["zh-CN", "en"]) test(`shared typography, buttons and field
     const violations = await page.locator(".btn").evaluateAll(elements => elements.filter(element => element.getClientRects().length && !element.closest(".card-image-rotation-actions")).flatMap(element => {
       const s = getComputedStyle(element), min = parseFloat(s.minHeight);
       const expectedSize = min === 36 ? "13px" : "14px";
-      return s.fontFamily !== 'Arial, "Microsoft YaHei", sans-serif' || s.fontWeight !== "500" || s.borderRadius !== "8px" || ![36, 40].includes(min) || s.fontSize !== expectedSize ? [{ text: element.textContent.trim().slice(0, 50), font: s.font, radius: s.borderRadius, min }] : [];
+      return s.fontFamily !== '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif' || s.fontWeight !== "500" || s.borderRadius !== "8px" || ![36, 40].includes(min) || s.fontSize !== expectedSize ? [{ text: element.textContent.trim().slice(0, 50), font: s.font, radius: s.borderRadius, min }] : [];
     }));
     if (violations.length) findings.push({ route, buttons: violations });
     const fields = await page.locator('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=hidden]):not([type=file]):not([type=color]), select, textarea').evaluateAll(elements => elements.filter(element => element.getClientRects().length && !element.closest(".recap-title-label,.home-summary-grid")).flatMap(element => {
       const s = getComputedStyle(element);
-      return s.fontFamily !== 'Arial, "Microsoft YaHei", sans-serif' || s.fontSize !== "14px" || s.fontWeight !== "400" ? [{ name: element.getAttribute("name"), font: s.font }] : [];
+      return s.fontFamily !== '"Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif' || s.fontSize !== "14px" || s.fontWeight !== "400" ? [{ name: element.getAttribute("name"), font: s.font }] : [];
     }));
     if (fields.length) findings.push({ route, fields });
     const checks = await page.locator('input[type=checkbox], input[type=radio]').evaluateAll(elements => elements.filter(element => element.getClientRects().length).flatMap(element => {

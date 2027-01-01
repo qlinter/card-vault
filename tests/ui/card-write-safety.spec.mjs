@@ -95,6 +95,49 @@ test("selecting a front survives a draft reload and can be changed without delet
   expect(orderedImages()).toEqual(originals.reverse());
 });
 
+test("manual jersey match survives creation, filtering and unrelated edits and can be unset", async ({ page }) => {
+  const player = "Write Retry Player";
+  await page.goto("/cards/new", { waitUntil: "networkidle" });
+  await page.locator('[name="playerName"]').fill(player);
+  await page.locator('[name="cardTitle"]').fill("No jersey inference");
+  await page.locator('[name="sport"]').fill("Basketball");
+  await page.getByText("版本与卡牌属性（可选）", { exact:true }).click();
+  const flag = page.getByLabel("是否同背", {exact:true});
+  await expect(flag).not.toBeChecked();
+  await page.locator("[name=serialNumber]").fill("23");
+  await page.locator("[name=cardNumber]").fill("23");
+  await expect(flag).not.toBeChecked();
+  await flag.check();
+  await page.locator("[data-card-entry-form] [name=images]").setInputFiles("public/studio-style/sample-classic.jpg");
+  await expect(page.locator(".cv-generate-choice input")).not.toBeChecked();
+  await page.getByRole("button", { name:"保存并查看", exact:true }).click();
+  await expect(page).toHaveURL(/\/cards\/[^/]+\?success=created/);
+  const card = new URL(page.url()).pathname;
+  const info = page.locator(".archive-info");
+  await expect(info.getByText("同背", {exact:true})).toBeVisible();
+  await page.goto(card + "/edit", {waitUntil:"networkidle"});
+  await expect(flag).toBeChecked();
+  await page.locator("[name=cardTitle]").fill("Still marked");
+  await page.getByRole("button", {name:"保存修改",exact:true}).click();
+  await expect(info.getByText("同背", {exact:true})).toBeVisible();
+  await page.goto("/", {waitUntil:"networkidle"});
+  await page.locator(".filter-details summary").click();
+  const filter = page.locator("select[name=isJerseyMatch]");
+  await filter.selectOption("true");
+  await expect(page).toHaveURL(/isJerseyMatch=true/);
+  await expect(page.locator(".cards-grid .card-item")).toHaveCount(1);
+  await expect(page.locator(".cards-grid")).toContainText(player);
+  await expect(page.locator(".filter-portfolio-link")).toHaveAttribute("href", /isJerseyMatch=true/);
+  await filter.selectOption("false");
+  await expect(page).toHaveURL(/isJerseyMatch=false/);
+  await expect(page.locator(".cards-grid")).not.toContainText(player);
+  await page.goto(card + "/edit", {waitUntil:"networkidle"});
+  await flag.uncheck();
+  await page.getByRole("button", {name:"保存修改",exact:true}).click();
+  await expect(info.getByText("非同背", {exact:true})).toBeVisible();
+  expect(fixture(db => db.prepare("SELECT isJerseyMatch FROM Card WHERE playerName=?").get(player).isJerseyMatch)).toBe(0);
+});
+
 test("conflicting draft autosaves offer reload or an independent copy with its photos", async ({ page, context }) => {
   const title = page.locator('[name="cardTitle"]');
   const images = '[data-card-entry-form] [name="images"]';
@@ -201,6 +244,11 @@ test("a legacy queue front locates the queue, and a missing queue never commits 
     await expect(page.locator(".entry-page").getByRole("alert")).toContainText("草稿关联的队列图片不可用");
     await expect(page.getByRole("button",{name:"保存并查看"})).toHaveCount(0);
     expect(fixture(db=>db.prepare("SELECT COUNT(*) n FROM CardEntryDraft WHERE id='legacy-queue-draft'").get().n)).toBe(1);
+    await page.getByRole("button", { name:"恢复并继续编辑" }).click();
+    await expect(page.locator('[name="cardTitle"]')).toHaveValue("Legacy queue front");
+    await expect(page.locator('[data-card-entry-form] [name="images"]')).toHaveAttribute("data-draft-restored","restored");
+    await expect(page.locator('[name="queueItemId"]')).toHaveCount(0);
+    expect(fixture(db=>db.prepare("SELECT COUNT(*) n FROM Card WHERE cardTitle='Legacy queue front'").get().n)).toBe(0);
   } finally { fixture(db=>db.prepare("DELETE FROM CardEntryBatch WHERE id='legacy-queue-batch'").run()); }
 });
 

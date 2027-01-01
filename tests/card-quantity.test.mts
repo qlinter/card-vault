@@ -30,3 +30,11 @@ test("其它状态仍要求至少 1 张，所有状态均拒绝无效数量", ()
     assert.throws(() => parseInitialCardQuantity("0", status), /至少为 1/);
   }
 });
+
+test("initial quantities strictly use decimal integers within the persisted range", () => {
+  for (const text of ["2e3", "0x10", "3.0", "+2", "2147483648", "9007199254740992"]) {
+    assert.throws(() => parseInitialCardQuantity(text, "holding"), /数量/, text);
+  }
+  assert.equal(parseInitialCardQuantity("002", "holding"), 2);
+  assert.equal(parseInitialCardQuantity("2147483647", "holding"), 2_147_483_647);
+});

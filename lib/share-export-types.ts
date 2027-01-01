@@ -15,6 +15,7 @@ export type ExportImage = {
   rotation?: number;
   sourceRotation?: number;
   album?: boolean;
+  contentHash?: string;
 };
 
 export type ShareCollectionWithItems = Prisma.ShareCollectionGetPayload<{ include: typeof sharePublicationInclude }>;

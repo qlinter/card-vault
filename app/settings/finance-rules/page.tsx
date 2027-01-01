@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { PageHeading, PageBack } from "@/components/page-heading";
 import { useLanguage } from "@/components/language-provider";
 
 export default function FinanceRulesPage() {
@@ -18,7 +18,7 @@ export default function FinanceRulesPage() {
     ["未实现回报率", "Unrealized return", "未实现盈亏 ÷ 对应剩余成本 × 100%；成本为零或资料不完整时显示“–”。", "Unrealized profit ÷ corresponding remaining cost × 100%. Shown as unavailable when the cost is zero or data are incomplete."]
   ];
   return <div className="page finance-rules-page" data-i18n-skip>
-    <div className="title-row"><h1 className="h1">{t("财务计算规则", "Financial calculation rules")}</h1><Link className="btn btn-secondary" href="/settings#financial-settings">{t("返回财务", "Back to Finance")}</Link></div>
+    <PageHeading title="财务计算规则" actions={<PageBack href="/settings#financial-settings" label="返回财务" />} />
     <p className="muted">{t("先保留原币记录，再按主币种汇总。交易决定数量与成本，估值用于衡量当前持仓。", "Original-currency records are retained and aggregated in the primary currency. Transactions determine quantities and costs; valuations measure current holdings.")}</p>
     <section className="panel"><h2>{t("1. 单卡：数量与成本", "1. Individual cards: quantities and costs")}</h2>
       <p>{t("当前持有 = 买入张数 + 获赠张数 − 卖出张数 − 赠送张数。每笔买卖填写一种币种的完整金额，不同交易可以分别使用 CNY 或 USD；填写 0 表示零金额。交易金额是整笔总额；估值金额是单张价格。", "Holding quantity = purchases + gifts received − sales − gifts given. Each purchase or sale records its complete amount in one currency; separate transactions may use CNY or USD. Entering 0 confirms a zero amount. Transaction amounts are totals; valuation amounts are per card.")}</p>

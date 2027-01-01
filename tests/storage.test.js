@@ -22,6 +22,39 @@ function createTestManager(t) {
   };
 }
 
+test("backups cannot become writable libraries, including detached copies and aliases", async t => {
+  const { manager, root, appDataRoot } = createTestManager(t);
+  seedCardVaultData(manager, "Preserved");
+  const working = manager.getDataDir();
+  const { backupPath } = manager.backupDataFolder();
+  const outside = path.join(root, "copied");
+  fs.cpSync(backupPath, outside, { recursive: true });
+  const alias = path.join(root, "alias");
+  fs.symlinkSync(manager.getBackupDir(), alias, "junction");
+  for (const target of [backupPath, outside, path.join(outside, "uploads"), manager.getBackupDir(), alias, path.join(alias, "pending")]) {
+    assert.throws(() => manager.migrateTo(target), /备份/);
+    assert.equal(manager.getDataDir(), working);
+  }
+  assert.throws(() => manager.chooseBackupDir(appDataRoot), /备份/);
+  assert.throws(() => manager.chooseBackupDir(path.join(working,"inside")), /备份/);
+  assert.throws(() => manager.chooseBackupDir(outside), /备份/);
+  manager.chooseBackupDir(path.join(root,"external","backups"));
+  assert.throws(() => manager.migrateTo(path.join(root,"external")), /备份/);
+  assert.throws(() => manager.migrateTo(backupPath), /备份副本/);
+  manager.restoreDataFolder(outside);
+  const next = manager.backupDataFolder();
+  const newCopy = path.join(root,"after-restore");
+  fs.cpSync(next.backupPath, newCopy, { recursive: true });
+  assert.throws(() => manager.migrateTo(newCopy), /备份副本/);
+  manager.migrateTo(path.join(root,"moved"));
+  manager.migrateTo(working);
+  const db = new DatabaseSync(manager.getDbPath());
+  try { db.exec("UPDATE Card SET cardTitle='New edition'"); } finally { db.close(); }
+  for (const copy of [backupPath, outside, next.backupPath]) assert.equal((await manager.verifyBackup(copy)).verified, true);
+  fs.writeFileSync(path.join(appDataRoot,"storage-config.json"), JSON.stringify({ dataDir: outside }));
+  assert.throws(() => manager.getDataDir(), /备份副本/);
+});
+
 test("collection paths cannot contain the device account configuration", t => {
   const { root, appDataRoot, manager } = createTestManager(t);
   seedData(manager);

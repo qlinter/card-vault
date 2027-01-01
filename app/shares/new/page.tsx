@@ -1,4 +1,6 @@
-import { UiText } from "@/components/ui-text";
+import { ShowcaseSourceSwitch } from "@/components/showcase-source-switch";
+import { prefersStudioImages } from "@/lib/showcase-source-server";
+import { PageHeading, PageBack } from "@/components/page-heading";
 import { createShareCollectionAction } from "@/app/actions/shares";
 import { ShareCollectionForm } from "@/components/share-collection-form";
 import { toScalar } from "@/lib/query-params";
@@ -10,16 +12,13 @@ type NewSharePageProps = {
 
 export default async function NewSharePage({ searchParams }: NewSharePageProps) {
   const params = await searchParams;
+  const studio = await prefersStudioImages();
   const { catalog } = await loadShareCatalog();
 
   return (
     <div className="page shares-page share-create-page">
-      <div className="title-row">
-        <div>
-          <h1 className="h1"><UiText text={"新建分享集"} /></h1>
-        </div>
-      </div>
-      <ShareCollectionForm action={createShareCollectionAction} catalog={catalog} error={toScalar(params.error)} />
+      <PageHeading title="新建分享集" actions={<><PageBack href="/shares" label="返回分享集" /><ShowcaseSourceSwitch studio={studio} guest={false} /></>} />
+      <ShareCollectionForm studio={studio} action={createShareCollectionAction} catalog={catalog} error={toScalar(params.error)} />
     </div>
   );
 }

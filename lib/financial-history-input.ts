@@ -1,3 +1,4 @@
+import { storedQuantity } from "./card-quantity.ts";
 import { isGift } from "./financial-history.ts";
 import type { UpdateExpenseInput, UpdateTransactionInput, UpdateValuationInput } from "./financial-history-store.ts";
 import { optionalText } from "./form-data.ts";
@@ -16,9 +17,10 @@ function requiredDate(formData: FormData, name: string): Date {
 }
 
 function positiveInteger(formData: FormData, name: string): number {
-  const value = Number(requiredText(formData, name, "数量"));
-  if (!Number.isInteger(value) || value <= 0) throw new Error("数量必须是正整数。");
-  return value;
+  const text = requiredText(formData, name, "数量");
+  const value = Number(text);
+  if (!/^\d+$/.test(text) || !Number.isSafeInteger(value) || value <= 0) throw new Error("数量必须是正整数。");
+  return storedQuantity(value);
 }
 
 export function transactionInput(formData: FormData, editing = false): UpdateTransactionInput {

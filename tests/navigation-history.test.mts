@@ -13,3 +13,12 @@ test("repeated edits and share editing are omitted while ordinary navigation use
   assert.deepEqual(previousNavigation(trail(["/portfolio", "/cards/a"]), "/cards/a", origin), { delta: -1, url: "/portfolio" });
   assert.equal(isEditingUrl("https://other.example/cards/a/edit", origin), false);
 });
+
+test("a return context must match the previous list regardless of query order", () => {
+  const visits = trail(["/?q=Jordan&sort=yearAsc", "/cards/a", "/cards/a/edit", "/cards/a?success=updated"]);
+  assert.deepEqual(previousNavigation(visits, "/cards/a", origin, "/?sort=yearAsc&q=Jordan"), {
+    delta: -3, url: "/?q=Jordan&sort=yearAsc"
+  });
+  assert.equal(previousNavigation(visits, "/cards/a", origin, "/?q=Racing"), null);
+  assert.equal(previousNavigation(visits, "/cards/a", origin, "/?q=Jordan&sort=yearAsc&export=1"), null);
+});

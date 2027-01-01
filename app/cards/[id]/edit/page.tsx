@@ -1,9 +1,11 @@
+import { studioEntryDefaults } from "@/lib/studio-images";
 import { cardImageOrder } from "@/lib/card-image-order";
 import { resolvePositionCollectionStatus } from "@/lib/position-accounting";
 import { EditCardForm } from "@/components/edit-card-form";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
-import { normalizeReturnTo, toScalar } from "@/lib/query-params";
+import { encodeReturnTo, normalizeReturnTo, toScalar } from "@/lib/query-params";
+import { PageBack, PageHeading } from "@/components/page-heading";
 import { cardEditVersions } from "@/lib/card-write-guards";
 import { updateCardFormAction } from "@/app/actions/cards";
 
@@ -31,7 +33,8 @@ export default async function EditCardPage({ params, searchParams }: EditProps) 
 
   return (
     <div className="page entry-page">
-      <EditCardForm card={card} ledgerStatus={ledgerStatus} action={updateCardFormAction.bind(null, card.id)} {...cardEditVersions(card)} error={error} returnTo={returnTo} />
+      <PageHeading title="编辑卡牌" subtitle={card.playerName} actions={<PageBack href={`/cards/${card.id}${encodeReturnTo(returnTo)}`} label="返回详情" />} />
+      <EditCardForm card={card} studioDefaults={studioEntryDefaults()} ledgerStatus={ledgerStatus} action={updateCardFormAction.bind(null, card.id)} {...cardEditVersions(card)} error={error} returnTo={returnTo} />
     </div>
   );
 }

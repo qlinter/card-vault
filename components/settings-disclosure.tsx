@@ -30,5 +30,5 @@ export function SettingsDisclosure({ id, zh, en, aliases = [], openOnHash = true
   </section>;
 }
 export function DataSettings({ children }: { children: ReactNode }) {
-  return <SettingsDisclosure id="data-settings" zh="数据" en="Data" aliases={["data-backup", "data-export", "data-transfer", "data-maintenance", "storage"]}>{children}</SettingsDisclosure>;
+  return <SettingsDisclosure id="data-settings" zh="备份与数据" en="Backup & data" aliases={["data-backup", "data-import", "data-export", "data-transfer", "data-maintenance", "storage"]}>{children}</SettingsDisclosure>;
 }

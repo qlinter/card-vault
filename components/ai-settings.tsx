@@ -387,6 +387,7 @@ export function AiSettings({ defaultOpen = false }: AiSettingsProps) {
         </SettingsSubsection>
         <StudioRecovery hasKey={savedStudioKey} dirty={studioDirty} revision={saveRevision}>
           <StudioConfiguration key={saveRevision} saveButton={saveButton("studio")}
+            sharedKey={Boolean(savedSettings?.[settings.studio.provider].hasApiKey)}
             value={settings.studio} saved={savedStudio ?? settings.studio} onChange={patch => {
               if (patch.provider || patch.keySource || patch.minimaxKeySource) { setStudioKey(""); setClearStudioKey(false); }
               setSettings(current => ({ ...current, studio: { ...current.studio, ...patch } }));

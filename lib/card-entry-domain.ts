@@ -13,6 +13,7 @@ import { readEntryFinance } from "./card-entry-finance.ts";
 
 export const draftConflictMessage = "草稿已在其他窗口更改或结束，当前输入已保留。";
 export const cardEntryDraftSchemaVersion = 1;
+export const draftPageSize = 8;
 
 // The defaults define both the draft allowlist and each input type.
 const formFields = Object.keys(emptyCardFormValues) as (keyof CardFormValues)[];
@@ -115,6 +116,7 @@ export function buildCardData(values: CardFormValues) {
     serialNumber,
     serialRange,
     isRookie: values.isRookie,
+    isJerseyMatch: values.isJerseyMatch,
     isAutograph: values.isAutograph || Boolean(values.autoType.trim()),
     autoType: optionalCardText(values.autoType, "签字类型"),
     isPatch: values.isPatch || Boolean(values.patchType.trim()),

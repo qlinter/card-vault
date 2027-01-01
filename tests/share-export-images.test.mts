@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -36,6 +37,7 @@ test("share export creates bounded WebP display and thumbnail variants", async (
     width: full.width,
     height: full.height,
     rotation: 0,
+    contentHash: createHash("sha256").update(await readFile(path.join(root, "card.webp"))).digest("hex"),
     sourceRotation: 0
   });
 });

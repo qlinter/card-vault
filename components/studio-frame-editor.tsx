@@ -75,7 +75,8 @@ export function StudioFrameEditor({photo,frame,onChange,regions=[],fixed=false,l
         onClick={()=>onChange({...frame,rotation:value})}>{value}°</button>)}
       <button type="button" className="cv-reset" onClick={()=>onChange({rotation:frame.rotation})}>{en?"Full photo":"恢复整图"}</button>
     </div>
-    <small>{en?"Drag corners or use arrow keys. Include the holder and label.":"拖动四角或用方向键微调，保留卡壳和评级签。"}</small>
+    <small>{en ? "Drag corners or use arrow keys. Keep the holder and label in frame." : "拖动四角或用方向键微调，保留卡壳和评级签。"}
+      {!fixed && (en ? " Auto detects orientation. 0° keeps the original." : "自动判断方向，0° 保持原方向。")}</small>
   </div>;
 }
 

@@ -2,19 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { createCardEntryImageBatch } from "@/lib/card-entry-queue-service";
 import { cardEntryErrorResponse } from "@/lib/card-entry-route";
 
+import { maxBatchRequestBytes } from "@/lib/card-image-limits.js";
+import { readBoundedFormData, RequestTooLargeError } from "@/lib/request-body";
+
 export const runtime = "nodejs";
-const maxBatchRequestBytes = 105 * 1024 * 1024;
 
 export async function POST(request: NextRequest) {
   try {
-    const contentLength = Number(request.headers.get("content-length") || 0);
-    if (contentLength > maxBatchRequestBytes) {
-      return NextResponse.json(
-        { error: "单次导入请求不能超过 105MB。" },
-        { status: 413 }
-      );
-    }
-    const formData = await request.formData();
+    const formData = await readBoundedFormData(request, maxBatchRequestBytes, "单次导入图片总大小不能超过 100MB。");
     const files = formData
       .getAll("images")
       .filter((value): value is File => value instanceof File && value.size > 0);
@@ -25,6 +20,6 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json(result);
   } catch (error) {
-    return cardEntryErrorResponse(error, "批量图片导入失败。");
+    return cardEntryErrorResponse(error, "批量图片导入失败。", error instanceof RequestTooLargeError ? 413 : 400);
   }
 }

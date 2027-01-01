@@ -1,8 +1,9 @@
+import { PageBack, PageHeading } from "@/components/page-heading";
 import { ShowcaseSourceSwitch } from "@/components/showcase-source-switch";
 import { prefersStudioImages } from "@/lib/showcase-source-server";
 import { UiText } from "@/components/ui-text";
 import { exportShareCollectionAction } from "@/app/actions/shares";
-import { prisma } from "@/lib/prisma";
+import { reviewShareExport } from "@/lib/share-export-review";
 import { formatBytes } from "@/lib/share-export-validation";
 import { notFound } from "next/navigation";
 import { toScalar } from "@/lib/query-params";
@@ -15,16 +16,12 @@ type ExportSharePageProps = {
 export default async function ExportSharePage({ params, searchParams }: ExportSharePageProps) {
   const { id } = await params;
   const query = await searchParams;
-  const [share, privateCount] = await prisma.$transaction([
-    prisma.shareCollection.findUnique({
-      where: { id }, select: { id: true, title: true, _count: { select: { items: true } } }
-    }),
-    prisma.shareCollectionItem.count({ where: { shareCollectionId: id, card: { visibility: "private" } } })
-  ]);
-
-  if (!share) {
-    notFound();
-  }
+  const studio = await prefersStudioImages();
+  const review = await reviewShareExport(id, studio);
+  if (!review) notFound();
+  const { collection: share, sources, privateCount, version } = review;
+  const imageCount = sources.reduce((total, item) => total + item.count, 0);
+  const multiple = sources.filter(item => !item.album && item.count > 1).length;
 
   const success = toScalar(query.success);
   const error = toScalar(query.error);
@@ -42,19 +39,14 @@ export default async function ExportSharePage({ params, searchParams }: ExportSh
 
   return (
     <div className="page shares-page">
-      <div className="title-row">
-        <div>
-          <h1 className="h1"><UiText text={"导出分享集"} /></h1>
-          <p className="muted">{share.title} / {share._count.items}<UiText text={" 张卡牌"} /></p>
-        </div>
-        <div className="title-actions">
-          <ShowcaseSourceSwitch studio={await prefersStudioImages()} guest={false} />
-          <a className="btn btn-secondary" href={`/shares/${share.id}/edit`}><UiText text={"编辑"} /></a>
-          <a className="btn btn-secondary" href={`/shares/${share.id}/preview`}><UiText text={"预览"} /></a>
-        </div>
-      </div>
+      <PageHeading title="导出分享集" subtitle={<>{share.title} · {share.items.length}<UiText text=" 张卡牌" /></>}
+        actions={<>
+          <PageBack href="/shares" label="返回分享集" />
+          <ShowcaseSourceSwitch studio={studio} guest={false} />
+          <a className="btn btn-secondary" href={`/shares/${share.id}/edit`}><UiText text="编辑" /></a>
+          <a className="btn btn-secondary" href={`/shares/${share.id}/preview`}><UiText text="预览" /></a>
+        </>} />
 
-      {privateCount > 0 ? <p className="note-error"><UiText text={"当前分享集包含 "} />{privateCount}<UiText text={" 张私密卡。导出前请确认这是你主动选择的内容。"} /></p> : null}
       <p className="muted export-privacy-note"><UiText text={"导出仅包含卡牌主体、卡牌和公开展示信息，不包含价格、成本、购买渠道、备注、AI Key 或本地数据库路径。"} /></p>
       {error ? <p className="note-error"><UiText text={error} /></p> : null}
       {success ? (
@@ -63,7 +55,7 @@ export default async function ExportSharePage({ params, searchParams }: ExportSh
           <p><UiText text={"文件夹："} />{folderPath}</p>
           <p><UiText text={"压缩包："} />{zipPath}</p>
           <p><UiText text={"检查报告："} />{reportPath}</p>
-          <p><UiText text={"版本差异："} />{diffPath}</p>
+          <p><UiText text="本机差异报告（请勿上传）" /> {diffPath}</p>
           {isFirstExport ? (
             <p><UiText text={"这是该模式的首次导出，已建立后续版本比较基准。"} /></p>
           ) : Number.isFinite(addedCount) && Number.isFinite(removedCount) && Number.isFinite(changedCount) ? (
@@ -83,12 +75,19 @@ export default async function ExportSharePage({ params, searchParams }: ExportSh
       ) : null}
 
       <section>
-        <form action={exportShareCollectionAction.bind(null, share.id)} className="panel share-export-card">
+        <form action={exportShareCollectionAction.bind(null, share.id)} className="panel share-export-card" key={version}>
+          <input type="hidden" name="editVersion" value={version} />
           <div>
             <h2><UiText text={"生成分享包"} /></h2>
-            <p className="muted"><UiText text={"两种分享包包含相同的展馆网页，请根据使用场景选择附加配置。"} /></p>
-            <p className="muted"><UiText text={"导出会自动生成 WebP 展示图和缩略图，创建章节页与卡牌主体专题页，并执行可访问性检查和版本差异比较。"} /></p>
+            <p className="muted"><UiText text="将公开 {0} 张展示图，含卡牌编号和已填写的证书号。请预览核对照片和背面信息。" values={[imageCount]} /></p>
+            {multiple > 0 && <p><UiText text="{0} 张卡将展示多张原照。" values={[multiple]} /></p>}
           </div>
+          {privateCount > 0 && <div className="share-private-review">
+            <p><UiText text="已选 {0} 张私密卡" values={[privateCount]} /></p>
+            <ul>{share.items.map(({ card }, index) => sources[index].private &&
+              <li key={card.id}>{card.playerName} · {card.cardTitle}</li>)}</ul>
+            <label><input type="checkbox" name="includePrivate" value="yes" required /> <UiText text="我确认本次公开以上私密卡及其展示图" /></label>
+          </div>}
 
           <fieldset className="share-export-options">
             <legend className="sr-only"><UiText text={"分享包类型"} /></legend>

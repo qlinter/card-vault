@@ -1,5 +1,11 @@
 import type { StudioStyle } from "./ai-settings-core.js";
 
+export function studioSample(style: StudioStyle["style"], colors: Pick<StudioStyle, "archive" | "album">) {
+  const file = { classic: "classic", archive: "archive-" + (colors.archive ?? "navy"),
+    album: "album-" + (colors.album ?? "ivory"), match: "team" }[style];
+  return "/studio-style/sample-" + file + ".jpg";
+}
+
 export const studioStyleNames = {
   classic:["经典展馆","Classic"], archive:["私藏档案","Archive"],
   album:["纯色画册","Album"], match:["Color Match","Color Match"]

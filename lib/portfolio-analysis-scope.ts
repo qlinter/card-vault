@@ -4,7 +4,7 @@ import type { PortfolioFilterCriterion, PortfolioFilterField, PortfolioScope } f
 export const portfolioFilterDefinitions = {
   q: "搜索关键词",
   sport: "运动类型",
-  team: "Team",
+  team: "队伍",
   year: "年份",
   brand: "品牌",
   productLine: "产品线",
@@ -12,6 +12,7 @@ export const portfolioFilterDefinitions = {
   parallel: "平行版本",
   cardNumber: "卡号",
   isSerialNumbered: "限量卡",
+  isJerseyMatch: "是否同背",
   isOneOfOne: "1/1",
   isRookie: "Rookie",
   isAutograph: "签名卡",
@@ -31,7 +32,7 @@ export const portfolioFilterFields = Object.keys(portfolioFilterDefinitions) as 
 export type PortfolioFilterInput = Record<string, string | undefined>;
 
 const maximumFilterValueLength = 160;
-const booleanFilterFields = new Set<PortfolioFilterField>(["isRookie", "isSerialNumbered", "isOneOfOne", "isAutograph", "isPatch", "isGraded"]);
+const booleanFilterFields = new Set<PortfolioFilterField>(["isRookie", "isSerialNumbered", "isJerseyMatch", "isOneOfOne", "isAutograph", "isPatch", "isGraded"]);
 const visibilityLabels: Record<string, string> = { private: "私密", public: "公开", linkOnly: "仅链接可见" };
 
 function isBooleanFilterValue(value: string): boolean {
@@ -83,11 +84,9 @@ export function buildPortfolioScope(input: PortfolioFilterInput, titles: Partial
 
 export function portfolioScopeInstructions(scope: PortfolioScope): string[] {
   if (!scope.isFiltered || scope.criteria.length === 0) return ["本次没有应用筛选条件，可以把输入数据视为当前完整收藏范围。"];
-  const criteria = scope.criteria.map((item) => `${item.label}=${item.value}`).join("、");
   return [
-    `本次分析对象是筛选结果，不是完整收藏。筛选条件：${criteria}。`,
-    "必须把上述筛选条件视为用户主动设定的研究范围，不得因为被筛选字段在结果中高度集中，就将其判断为集中度风险、结构缺陷或扣分项。",
-    "例如筛选条件为“运动类型=足球”时，不得提出“足球卡占比过高”；筛选 Team、卡牌主体关键词、年份、评级或签名属性时同理。",
+    "本次分析对象是筛选结果，不是完整收藏。筛选值仅保存在本机。",
+    "不得把用户主动设定的范围或筛选导致的集中度判断为结构风险或扣分项。",
     "组合结构只评价筛选范围内部仍可比较的维度，并明确结论仅适用于当前筛选结果，不得外推到用户的完整收藏。",
     "summary 和 structure 中应明确说明分析基于当前筛选范围。"
   ];

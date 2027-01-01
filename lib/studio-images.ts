@@ -10,18 +10,24 @@ import { studioImageUrl } from "./showcase-source.ts";
 import { inspectStudioImage, knownDamage } from "./studio-integrity.js";
 import { existsSync } from "node:fs";
 import { activeJob, reservedJob, progressFor, changeJobs, pendingRevision, readJobs } from "./studio-jobs.ts";
-import { studioFilename, studioFiles, studioFileStatus } from "./studio-file.js";
+import { studioAssetName, studioFilename, studioFiles, studioFileStatus } from "./studio-file.js";
 import type { StudioCard } from "./studio-file.js";
 import { randomUUID } from "node:crypto";
 import { lstat, realpath, mkdir, open, readFile, rename, stat, unlink } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
-import { studioSettingsForStyle, studioEntryDefaults } from "./ai-settings";
+import { studioSettingsForStyle, getStudioEntrySettings } from "./ai-settings";
+import type { EntryDefaults } from "./studio-framing";
 import { publicPhoto, studioPhotos, studioSource } from "./studio-source";
 import { selectStudioPhoto } from "./studio-selection";
 import { studioEvidence } from "./studio-orientation";
 import { prisma } from "./prisma";
 import { getThumbnailsDir, resolveDataDir } from "./storage-paths";
+
+// Use the same credential-free recipe revision for one card and for batch review.
+export function studioEntryDefaults(): EntryDefaults {
+  return getStudioEntrySettings(settings => pendingRevision([], settings));
+}
 
 export const studioCardSelect = {
   id: true, cardTitle: true,
@@ -55,6 +61,25 @@ export function studioActivity(card:StudioCard) {
     if (job?.state==="failed") return "failed";
   } catch { /* A damaged queue must not prevent reading a collection entry. */ }
   return null;
+}
+
+// Don't decode every full-size PNG just to render the wall. The authenticated
+// thumbnail route validates pixels when the browser requests a visible image.
+export async function wallStudioIds(cards: StudioCard[]) {
+  const folder = directory();
+  const damaged = await knownDamage(resolveDataDir());
+  const ids = new Set<string>();
+  await Promise.all(cards.map(async card => {
+    for (const legacy of [false, true]) {
+      const name = studioAssetName(card, legacy);
+      if (!name) return;
+      const asset = await inspectStudioImage(path.join(folder, name), "quick", damaged);
+      if (!asset) continue;
+      if (asset.valid) ids.add(card.id);
+      return;
+    }
+  }));
+  return ids;
 }
 
 export async function existingStudioFile(card: StudioCard) {
@@ -148,7 +173,7 @@ export async function studioInventory(settings = studioSettingsForStyle(), inclu
   }));
   const revision = pendingRevision(pending.map(id => versions.get(id)!),settings);
   const { style, archive, album, imageModel, provider } = settings;
-  const batch = includeBatch ? { revision, cards:batchCards, style, archive, album, imageModel, provider } : undefined;
+  const batch = includeBatch ? { revision, cards:batchCards, style, archive, album, imageModel, provider, reader: settings.reader?.provider } : undefined;
   return { ready, damaged, pending, revision, missingFront, input:jobs.filter(j=>j.state==="input" && !j.stale).length, review:previews.length, previews, paused:queue.paused, jobs, versions, batch };
 }
 

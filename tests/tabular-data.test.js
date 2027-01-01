@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const ExcelJS = require("exceljs");
-const { parseCsv, encodeCsv, validateTable, validateXlsxArchive } = require("../lib/tabular-data");
+const { parseCsv, encodeCsv, encodeCsvRow, validateTable, validateXlsxArchive } = require("../lib/tabular-data");
 test("CSV preserves quoted commas, line breaks, unicode and leading zero identifiers", () => {
   assert.deepEqual(parseCsv('\uFEFFName,Number,Notes\r\n"卡,名",0012,"第一行\n""第二行"""'), { headers: ["Name", "Number", "Notes"], rows: [["卡,名", "0012", '第一行\n"第二行"']] });
   assert.throws(() => parseCsv('Name,Name\na,b'), /重复/);
@@ -10,6 +10,12 @@ test("CSV preserves quoted commas, line breaks, unicode and leading zero identif
   assert.throws(() => validateTable([[], []]), /表头/);
   assert.throws(() => validateTable(["not a row", []]), /格式/);
   assert.throws(() => validateTable(null), /格式/);
+});
+test("streamed CSV rows match whole-file escaping with one BOM", () => {
+  const rows = [["subject", "note"], ["001", '"卡牌"\n第二行'], ["=SUM(1,2)", null]];
+  const streamed = encodeCsv([rows[0]]) + "\r\n" + rows.slice(1).map(encodeCsvRow).join("\r\n");
+  assert.equal(streamed, encodeCsv(rows));
+  assert.equal(streamed.split("\uFEFF").length, 2);
 });
 test("CSV export neutralizes spreadsheet formulas without losing delimiters", () => {
   const result = parseCsv(encodeCsv([["name"], ["=HYPERLINK(\"bad\")"], ["\t@SUM(A1)"], ["普通文字"]]));
